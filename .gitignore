@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.idea/
+.vscode/
+.venv/
+__pycache__/
+*.py[cod]
+node_modules/
+dist/
+*.log
+/backend/benchmark_results/

@@ -1,0 +1,11 @@
+fastapi==0.146.0
+uvicorn[standard]==0.54.0
+pydantic==2.11.10
+pydantic-settings==2.16.0
+httpx==0.28.1
+requests==2.34.2
+langchain-core==1.7.3
+langchain-openai==1.7.0
+langgraph==1.2.14
+mcp==1.16.0
+uv==0.13.6
