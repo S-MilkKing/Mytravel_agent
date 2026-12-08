@@ -2,12 +2,18 @@
 
 MyAgent 是一个 AI 旅行规划应用。输入目的地、日期和偏好后，可以查看每日景点、三餐候选、住宿、天气、步行路段和预算。行程支持单日调整、本地恢复和多格式导出。首页的「离线示例」可直接体验北京三日行程，无需启动后端。
 
-## 功能
+## 核心能力
 
-- **并行规划** · LangGraph 并行调度游览、食宿和天气 Agent。各分支通过独立的高德 MCP 连接查询，再由规划 Agent 汇总。后端根据候选 POI ID 回填地点资料，并向前端发送阶段进度。
-- **查看与调整** · 地图显示首日景点编号与游览顺序。步行模式下可查看实际路段距离和用时。可以锁定景点、预览当天调整并保存。
-- **预算** · 支持门票、住宿、餐饮和交通预留。后端校验预留合计是否超过用户设置的上限。未填写预算时，页面按单人、一间房展示粗估。
-- **导出** · 支持完整行程或单日导出。JSON 方便程序读取，纯文本可直接发送，Markdown 可用于笔记或项目文档。还支持 PNG 和分页 PDF。单日导出可以附带标明范围的全程预算。
+| 能力 | 怎么实现 |
+|---|---|
+| 🏛️ 景点搜索 | 游览 Agent 根据城市和出行偏好生成搜索词，通过 `maps_text_search` 召回候选，再用 `maps_search_detail` 获取地点资料。 |
+| 🏨 住宿推荐 | 从同城候选中筛选距当天首站 5 公里内的酒店。住宿夜没有合格候选时，使用 `maps_around_search` 自动补查，也支持手动重查。 |
+| 🍽️ 三餐安排 | 按早餐、午餐和晚餐分组展示推荐与备选，结合当天路线位置及可取得的营业时段筛选。 |
+| 🌦️ 天气查询 | 通过 `maps_weather` 获取高德预报，并按出行日期匹配。天气 Agent 根据已有预报提示户外活动受影响的时段。 |
+| 🗺️ 地图与步行路线 | 首日地图展示编号景点和游览顺序。选择步行时，通过高德 Web 服务计算相邻景点的实际距离和用时。 |
+| 📊 预算明细 | 展示门票、住宿、餐饮和交通四项。填写预算时校验分项预留合计。未填写时展示单人、一间房的粗估。 |
+| 📝 单日修改 | 锁定要保留的景点，搜索替代候选并预览变化，确认后只保存当天的调整。 |
+| 📥 导出与回放 | 完整行程或单日可导出为 JSON、纯文本、Markdown、PNG 和 PDF。离线示例支持浏览和导出。 |
 
 ## 项目截图
 
@@ -67,40 +73,82 @@ npm.cmd run dev
 2. 在结果页点「导出行程」，选择完整行程或某一天。试用 JSON、纯文本、Markdown 或 PNG／PDF。
 3. 启动后端并配置凭据后，在首页生成一份步行行程。打开「调整这一天」，锁定想保留的景点，再预览并保存调整。
 
-## 架构与目录
+## 系统架构
 
 ```mermaid
-flowchart LR
-  UI[Vue 前端] --> API[FastAPI 阶段事件流]
-  API --> V[游览 Agent]
-  API --> S[食宿 Agent]
-  API --> W[天气 Agent]
-  V --> P[规划 Agent]
+flowchart TD
+  UI["Vue 规划表单"] --> API["FastAPI · POST /api/trip/verified"]
+  API --> G["LangGraph · 并行调度"]
+  G --> V["游览 Agent"]
+  G --> S["食宿 Agent"]
+  G --> W["天气 Agent"]
+  V --- MV["独立 MCP 查询 · 景点"]
+  S --- MS["独立 MCP 查询 · 食宿"]
+  W --- MW["独立 MCP 查询 · 天气"]
+  V --> P["规划 Agent · 选择候选并编排"]
   S --> P
   W --> P
-  P --> H{住宿夜附近无合格酒店}
-  H -- 是 --> M[高德 MCP 周边补查]
-  H -- 否 --> R[POI 校验与步行路线计算]
-  M --> R
-  R --> UI
+  P --> H{"住宿夜缺少合格酒店？"}
+  H -- 是 --> M["高德 MCP · 首站周边补查"]
+  H -- 否 --> A["组装结构化行程"]
+  M --> A
+  A --> R["步行模式补充实际路段"]
+  R --> N["NDJSON · 阶段事件与最终行程"]
+  N --> B["Vue 结果页 · 地图、修改、导出"]
 ```
 
-| 位置 | 职责 |
-|---|---|
-| `backend/app/agents/langgraph_trip_planner.py` | 并行查询、规划与行程组装 |
-| `backend/app/agents/langgraph_prompts.py` | 新版子 Agent 角色提示、输入模板与输出格式 |
-| `backend/app/services/graph_amap_mcp.py` | 高德 MCP 工具调用 |
-| `backend/app/services/amap_web.py` | 高德 Web API 客户端，用于步行路线和补充 POI 详情 |
-| `backend/app/services/poi_candidates.py` | POI 转换与食宿候选排序 |
-| `backend/app/api/routes/verified_trip.py` | 阶段事件流、附近住宿和单日修改预览 |
-| `frontend/src/views/` | 规划表单和行程结果页 |
-| `frontend/src/components/trip/` | 首页开场、单日调整和导出组件 |
-| `frontend/src/router/index.ts` | 首页与结果页的路由 |
-| `frontend/src/services/tripExport.ts` | JSON、纯文本及 Markdown 序列化 |
+1. **并行查询，统一汇合。** 三个子 Agent 并行执行，各查询自行管理 MCP stdio 连接。规划 Agent 汇合三路结果后，根据天气、位置与用户偏好选择候选编号。
+2. **保留地点来源。** 后端检查候选编号，再根据工具结果填入景点、住宿和餐饮详情。模型负责安排景点顺序和撰写建议，地点资料由程序组装。
+3. **有缺口时补查一次。** 住宿夜缺少 5 公里内的合格酒店时，按当天首站坐标查询周边酒店。同一首站在该次规划中最多补查一次，最后一天需要在表单里勾选住宿才参与自动补查。
 
-自动住宿补查以当天首站为中心，仅在住宿夜的 5 公里内没有合格酒店时触发。最后一天仅在表单明确勾选需要住宿时参与自动补查。单次规划对同一个首站坐标最多补查一次，结果页还可手动搜索附近酒店。
+[LangGraph 编排](backend/app/agents/langgraph_trip_planner.py) · [Agent 提示词](backend/app/agents/langgraph_prompts.py) · [高德 MCP 适配器](backend/app/services/graph_amap_mcp.py)
 
-主规划入口为 `POST /api/trip/verified`，返回 NDJSON 事件流。
+## 技术栈
+
+版本来自后端依赖清单和前端锁文件。
+
+| 层级 | 技术与版本 | 用途 |
+|---|---|---|
+| Agent 编排 | LangGraph 1.2.14、LangChain Core 1.7.3 | 并行节点、条件补查和模型消息 |
+| 模型接入 | langchain-openai 1.7.0 | 通过兼容 OpenAI 的接口调用模型，服务地址和模型 ID 可配置 |
+| 后端 API | FastAPI 0.146.0、Uvicorn 0.54.0 | API 路由和 NDJSON 阶段事件流 |
+| 配置与数据 | Pydantic 2.11.10、pydantic-settings 2.16.0 | 环境变量解析、请求校验和行程数据模型 |
+| 地图工具 | MCP SDK 1.16.0、amap-mcp-server 0.1.11 | stdio 地点与天气查询。步行路线和 POI 补充字段由高德 Web 服务提供 |
+| 前端 | Vue 3.5.22、TypeScript 5.9.3、Vite 6.3.6、Ant Design Vue 4.2.6 | 表单、行程结果、交互和前端构建 |
+| 地图与导出 | 高德 JS API 2.0、html2canvas 1.4.1、jsPDF 3.0.3 | 高德底图，以及 PNG 和分页 PDF。文本格式由前端直接序列化 |
+| 本地运行 | Python 3.12、Node.js 22 或 24、uvx | 后端环境、前端构建和 MCP 子进程启动 |
+
+## 项目目录
+
+```text
+Mytravel_agent/
+├── backend/
+│   ├── run.py                          # 后端启动入口
+│   ├── requirements.txt                # 后端依赖
+│   ├── .env.example                    # 高德 Web 服务与模型配置示例
+│   └── app/
+│       ├── config.py                   # 配置读取
+│       ├── agents/
+│       │   ├── langgraph_trip_planner.py # 并行编排、规划和住宿补查
+│       │   └── langgraph_prompts.py      # 子 Agent 提示词与输入模板
+│       ├── api/
+│       │   ├── main.py                 # FastAPI 应用和路由注册
+│       │   └── routes/
+│       │       ├── verified_trip.py    # 行程流、住宿重查和单日预览
+│       │       └── poi.py              # 景点图片回退
+│       ├── models/schemas.py            # 请求和行程数据模型
+│       └── services/                   # MCP、POI 处理、地图和步行路线
+├── frontend/
+│   ├── .env.example                    # API 地址和高德 JS API 配置示例
+│   ├── public/demo-trip.json            # 离线行程示例
+│   └── src/
+│       ├── views/                      # 规划首页与结果页
+│       ├── components/trip/             # 开场、单日调整和导出组件
+│       ├── router/index.ts             # 页面路由
+│       └── services/                   # API、行程缓存和导出序列化
+├── docs/screenshots/                   # README 展示截图
+└── README.md
+```
 
 ## 接口
 
