@@ -6,7 +6,7 @@ MyAgent 是一个 AI 旅行规划应用。输入目的地、日期和偏好后�
 
 | 版本 | 更新 |
 | --- | --- |
-| **v2.1.0**（当前版本） | 将高德 MCP 查询注册为 LangChain `AmapToolkit`，按节点职责分配工具。游览和食宿使用 `search_pois`，天气使用 `forecast`，住宿补查使用 `search_nearby`。后端默认模型 ID 从 `gpt-4o-mini` 调整为 `deepseek v4`，可通过 `LLM_MODEL_ID` 覆盖。 |
+| **v2.1.0**（当前版本） | 将高德 MCP 查询注册为 LangChain `AmapToolkit`，按节点职责分配工具。游览和食宿使用 `search_pois`，天气使用 `forecast`，住宿补查使用 `search_nearby`。 |
 | **v2.0.0** | 引入 LangGraph 多智能体工作流。游览、食宿和天气并行查询高德 MCP，由规划节点汇总行程。 |
 
 ## 核心能力
