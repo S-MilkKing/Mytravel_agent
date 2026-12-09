@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "MyAgent 智能旅行助手"
-    app_version: str = "1.0.0"
+    app_version: str = "2.1.0"
     host: str = "0.0.0.0"
     port: int = 8000
     log_level: str = "INFO"
@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     amap_api_key: str = ""
     llm_api_key: str = ""
     llm_base_url: str = ""
-    llm_model_id: str = "gpt-4o-mini"
+    llm_model_id: str = "deepseek v4"
     unsplash_access_key: str = ""
 
     def get_cors_origins_list(self) -> list[str]:

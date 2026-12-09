@@ -15,6 +15,7 @@ from langgraph.graph import END, START, StateGraph
 
 from ..config import get_settings
 from ..models.schemas import DayPlan, Meal, TripPlan, TripRequest, WeatherInfo
+from ..services.amap_toolkit import AmapToolkit
 from ..services.amap_web import AmapClient
 from ..services.graph_amap_mcp import AmapAccessBlocked, GraphAmapMCP
 from ..services.poi_candidates import (
@@ -72,6 +73,7 @@ class LangGraphTripPlanner:
         settings = get_settings()
         self.amap = amap or AmapClient(settings.amap_api_key)
         self.query_tools = amap or GraphAmapMCP(self.amap.key)
+        self.toolkit = AmapToolkit(self.query_tools)
 
         if llm is None:
             api_key = settings.llm_api_key
@@ -132,10 +134,11 @@ class LangGraphTripPlanner:
         default = req.preferences[0] + "景点" if req.preferences else "景点"
         keyword = self._keywords(ATTRACTION_AGENT_PROMPT, req, {"景点": default})["景点"]
         limit = min(20, max(6, req.travel_days * 3))
+        search = self.toolkit.tools_for("visits")["search_pois"]
         for term in dict.fromkeys([keyword, "景点"]):
             notes = []
             try:
-                rows = self.query_tools.search_pois(req.city, term, limit)
+                rows = search.invoke({"city": req.city, "keywords": term, "limit": limit})
             except AmapAccessBlocked as exc:
                 rows = exc.partial_pois
                 notes = ["景点查询受高德鉴权或配额限制，已保留可核实的结果"]
@@ -151,10 +154,15 @@ class LangGraphTripPlanner:
     def _stay(self, state):
         req = state["request"]
         terms = self._keywords(STAY_AGENT_PROMPT, req, {"酒店": req.accommodation, "餐厅": "餐厅", "早餐": "早餐店"})
+        search = self.toolkit.tools_for("stay")["search_pois"]
         result = {"stay_notes": [], "hotel_lookup_blocked": False}
         for category, field in [("酒店", "hotel_pois"), ("餐厅", "restaurant_pois"), ("早餐", "breakfast_pois")]:
             try:
-                rows = self.query_tools.search_pois(req.city, terms[category], {"酒店": 10, "餐厅": 8, "早餐": 5}[category])
+                rows = search.invoke({
+                    "city": req.city,
+                    "keywords": terms[category],
+                    "limit": {"酒店": 10, "餐厅": 8, "早餐": 5}[category],
+                })
                 result[field] = self.enrich(valid_pois(rows))
                 if not result[field]:
                     result["stay_notes"].append(f"未找到匹配{category}")
@@ -197,7 +205,8 @@ class LangGraphTripPlanner:
 
     def _weather(self, state: TripState) -> dict:
         try:
-            casts = self.query_tools.forecast(state["request"].city)
+            forecast = self.toolkit.tools_for("weather")["forecast"]
+            casts = forecast.invoke({"city": state["request"].city})
         except (httpx.HTTPError, RuntimeError, ValueError) as exc:
             log.warning("Weather search failed: %s", type(exc).__name__)
             return {"weather_info": [], "warnings": state["warnings"] + ["天气查询暂不可用"]}
@@ -373,9 +382,11 @@ class LangGraphTripPlanner:
         return {"suggestions": suggestions}
 
     def nearby_hotels(self, first_stop, preference, *, generic_fallback=False):
-        pois = self.query_tools.search_nearby(first_stop, preference)
+        search = self.toolkit.tools_for("hotel_backfill")["search_nearby"]
+        arguments = {"location": first_stop.model_dump(), "keywords": preference}
+        pois = search.invoke(arguments)
         if not pois and generic_fallback and preference != "酒店":
-            pois = self.query_tools.search_nearby(first_stop, "酒店")
+            pois = search.invoke({**arguments, "keywords": "酒店"})
         return self._hotels_from_candidates(pois, first_stop)
 
     def _hotels_from_candidates(self, pois, first_stop, *, enrich=True):

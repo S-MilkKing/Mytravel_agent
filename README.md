@@ -2,6 +2,13 @@
 
 MyAgent 是一个 AI 旅行规划应用。输入目的地、日期和偏好后，可以查看每日景点、三餐候选、住宿、天气、步行路段和预算。行程支持单日调整、本地恢复和多格式导出。首页的「离线示例」可直接体验北京三日行程，无需启动后端。
 
+## 版本沿革
+
+| 版本 | 更新 |
+| --- | --- |
+| **v2.1.0**（当前版本） | 将高德 MCP 查询注册为 LangChain `AmapToolkit`，按节点职责分配工具。游览和食宿使用 `search_pois`，天气使用 `forecast`，住宿补查使用 `search_nearby`。后端默认模型 ID 从 `gpt-4o-mini` 调整为 `deepseek v4`，可通过 `LLM_MODEL_ID` 覆盖。 |
+| **v2.0.0** | 引入 LangGraph 多智能体工作流。游览、食宿和天气并行查询高德 MCP，由规划节点汇总行程。 |
+
 ## 核心能力
 
 | 能力 | 怎么实现 |
@@ -102,6 +109,19 @@ flowchart TD
 3. **有缺口时补查一次。** 住宿夜缺少 5 公里内的合格酒店时，按当天首站坐标查询周边酒店。同一首站在该次规划中最多补查一次，最后一天需要在表单里勾选住宿才参与自动补查。
 
 [LangGraph 编排](backend/app/agents/langgraph_trip_planner.py) · [Agent 提示词](backend/app/agents/langgraph_prompts.py) · [高德 MCP 适配器](backend/app/services/graph_amap_mcp.py)
+
+### 节点工具分配
+
+高德 MCP 查询通过 LangChain 的 `BaseToolkit` 和 `StructuredTool` 注册。节点从 Toolkit 取得分配给自己的工具，以结构化参数调用。规划与组装节点直接消费查询结果。
+
+| 工作流节点 | 使用的工具 |
+|---|---|
+| 游览 `visits` | `search_pois`，查城市景点 |
+| 食宿 `stay` | `search_pois`，查酒店、餐厅和早餐 |
+| 天气 `weather` | `forecast`，查城市预报 |
+| 住宿补查 `hotel_backfill` | `search_nearby`，查当天首站附近住宿 |
+
+[工具注册与分配](backend/app/services/amap_toolkit.py) · [高德 MCP 适配器](backend/app/services/graph_amap_mcp.py)
 
 ## 技术栈
 
