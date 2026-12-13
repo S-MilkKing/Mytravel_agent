@@ -4,6 +4,8 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from . import __version__
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -13,7 +15,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "MyAgent 智能旅行助手"
-    app_version: str = "2.1.0"
+    app_version: str = __version__
     host: str = "0.0.0.0"
     port: int = 8000
     log_level: str = "INFO"
