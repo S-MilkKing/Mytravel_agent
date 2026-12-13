@@ -1,8 +1,10 @@
 """FastAPI主应用"""
 
 from fastapi import FastAPI
+from starlette.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from ..config import get_settings, validate_config, print_config
+from ..services.trip_observability import shutdown_tracing
 from .routes import poi, verified_trip
 
 # 获取配置
@@ -60,6 +62,7 @@ async def startup_event():
 async def shutdown_event():
     """应用关闭事件"""
     print("\n" + "="*60)
+    await run_in_threadpool(shutdown_tracing)
     print("👋 应用正在关闭...")
     print("="*60 + "\n")
 

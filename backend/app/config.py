@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from . import __version__
@@ -25,6 +26,12 @@ class Settings(BaseSettings):
     llm_base_url: str = ""
     llm_model_id: str = "deepseek v4"
     unsplash_access_key: str = ""
+    langfuse_enabled: bool = False
+    langfuse_base_url: str = ""
+    langfuse_public_key: str = ""
+    langfuse_secret_key: SecretStr = SecretStr("")
+    langfuse_environment: str = "myagent-local"
+    langfuse_release: str | None = None
 
     def get_cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]

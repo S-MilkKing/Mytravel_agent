@@ -2,9 +2,11 @@
 import asyncio
 import logging
 import re
+from contextlib import AsyncExitStack, asynccontextmanager
 
 log = logging.getLogger(__name__)
 
+from .trip_observability import observe, record
 from .amap_stdio import amap_command, amap_session, decode_tool_result, run_stdio
 
 
@@ -35,8 +37,32 @@ class GraphAmapMCP:
     def _client(self):
         return amap_session(amap_command(), {"AMAP_MAPS_API_KEY": self.key})
 
+    @asynccontextmanager
+    async def _session(self):
+        async with AsyncExitStack() as stack:
+            with observe("mcp.session.open"):
+                client = await stack.enter_async_context(self._client())
+            yield client
+
     @staticmethod
     async def _call(client, name, args):
+        with observe("mcp." + name, "tool"):
+            try:
+                data = await GraphAmapMCP._request(client, name, args)
+            except AmapAccessBlocked:
+                record(status="blocked")
+                raise
+            if name in {"maps_text_search", "maps_around_search"}:
+                count = len(data["pois"]) if isinstance(data.get("pois"), list) else 0
+            elif name == "maps_weather":
+                count = len(data["forecasts"]) if isinstance(data.get("forecasts"), list) else 0
+            else:
+                count = int(bool(data.get("id") and data.get("location")))
+            record(result_count=count, status="ok" if count else "empty")
+            return data
+
+    @staticmethod
+    async def _request(client, name, args):
         raw = await client.call_tool(name, args)
         data = decode_tool_result(raw)
         if not isinstance(data, dict) or data.get("error"):
@@ -62,7 +88,7 @@ class GraphAmapMCP:
         async def search():
             rows = []
             blocked = None
-            async with asyncio.timeout(60), self._client() as client:
+            async with asyncio.timeout(60), self._session() as client:
                 # 在 stdio 上下文内处理业务错误，避免退出时被包装成 ExceptionGroup。
                 try:
                     result = await self._call(client, tool, arguments)
@@ -82,11 +108,22 @@ class GraphAmapMCP:
             if blocked:
                 raise AmapAccessBlocked(str(blocked), rows)
             return rows
-        return run_stdio(search())
+        with observe("mcp.session.poi"):
+            try:
+                rows = run_stdio(search())
+            except AmapAccessBlocked as exc:
+                record(status="blocked", result_count=len(exc.partial_pois))
+                raise
+            record(result_count=len(rows), status="ok" if rows else "empty")
+            return rows
 
     def forecast(self, city):
         async def query():
-            async with asyncio.timeout(35), self._client() as client:
+            async with asyncio.timeout(35), self._session() as client:
                 data = await self._call(client, "maps_weather", {"city": city})
                 return data.get("forecasts", [])
-        return run_stdio(query())
+        with observe("mcp.session.weather"):
+            forecasts = run_stdio(query())
+            record(result_count=len(forecasts) if isinstance(forecasts, list) else 0,
+                   status="ok" if forecasts else "empty")
+            return forecasts
