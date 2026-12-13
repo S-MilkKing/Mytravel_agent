@@ -249,7 +249,7 @@ def cloud_smoke():
             while monotonic() < deadline:
                 observations = [
                     item for page in client.iter_observation_pages(
-                        trace_id=trace_id, fields="basic,usage,metrics", limit=100, max_items=100,
+                        trace_id=trace_id, fields="basic,io,metadata,model,usage,metrics", limit=100, max_items=100,
                     ) for item in page.data
                 ]
                 if len(observations) >= expected:
@@ -267,9 +267,21 @@ def cloud_smoke():
             generations = [item for item in observations if item.name.startswith("myagent.llm.")]
             root, = [item for item in observations if item.name == "myagent.trip.verified"]
             assert root.parent_observation_id is None
-            assert all(item.parent_observation_id for item in observations if item.id != root.id)
+            by_id = {item.id: item for item in observations}
+            assert all(item.parent_observation_id in by_id for item in observations if item.id != root.id)
+            for item in observations:
+                assert item.input in (None, "null") and item.output in (None, "null"), item.name
+                assert PRIVATE not in str(item.metadata), item.name
+                if item.name in {"myagent.graph.visits", "myagent.graph.stay",
+                                 "myagent.graph.weather", "myagent.graph.planner"}:
+                    assert item.type.upper() == "AGENT" and item.parent_observation_id == root.id
+                if item.name in expected_tools:
+                    assert item.type.upper() == "TOOL"
+                    assert by_id[item.parent_observation_id].name.startswith("myagent.mcp.session.")
             assert all(item.end_time > item.start_time for item in observations if item.name in expected_tools)
             for item in generations:
+                assert item.type.upper() == "GENERATION" and item.model == "myagent-synthetic-model"
+                assert by_id[item.parent_observation_id].type.upper() == "AGENT"
                 expected_usage = {"input": 10, "input_cached_tokens": 2,
                                   "output": 5, "output_reasoning_tokens": 3, "total": 20}
                 assert {key: item.usage_details.get(key) for key in expected_usage} == expected_usage
@@ -278,7 +290,10 @@ def cloud_smoke():
                                 for item in observations if item.name == name), 2)
                 for name in expected_tools
             }
-            print(json.dumps({"trace_id": trace_id, "soft_preference": soft,
+            base_url = get_settings().langfuse_base_url.rstrip("/")
+            print(json.dumps({"trace_id": trace_id,
+                              "trace_url": f"{base_url}/project/{root.project_id}/traces/{trace_id}",
+                              "soft_preference": soft,
                               "model_calls": len(generations), "total_tokens": 100,
                               "mcp_calls": expected_tools, "mcp_tool_duration_ms": mcp_ms},
                              ensure_ascii=False))

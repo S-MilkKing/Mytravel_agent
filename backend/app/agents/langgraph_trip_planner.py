@@ -92,9 +92,9 @@ class LangGraphTripPlanner:
         builder = StateGraph(TripState)
         branches = {"visits": self._visits, "stay": self._stay, "weather": self._weather_agent}
         for role, agent in branches.items():
-            builder.add_node(role, observed_node(role, agent))
+            builder.add_node(role, observed_node(role, agent, "agent"))
             builder.add_edge(START, role)
-        builder.add_node("planner", observed_node("planner", self._planner))
+        builder.add_node("planner", observed_node("planner", self._planner, "agent"))
         builder.add_node("hotel_backfill", observed_node("hotel_backfill", self._hotel_backfill))
         builder.add_node("assemble", observed_node("assemble", self._assemble))
         builder.add_edge(list(branches), "planner")

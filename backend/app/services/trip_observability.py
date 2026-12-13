@@ -155,10 +155,10 @@ def observe(name, kind="span"):
             step.finish(**generation)
 
 
-def observed_node(name, run):
+def observed_node(name, run, kind="chain"):
     @wraps(run)
     def invoke(state):
-        with observe("graph." + name, "chain"):
+        with observe("graph." + name, kind):
             result = run(state)
             if _current_observation.get() is None:
                 return result
