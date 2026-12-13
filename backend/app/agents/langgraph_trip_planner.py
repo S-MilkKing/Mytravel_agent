@@ -47,6 +47,8 @@ log = logging.getLogger(__name__)
 class TripState(TypedDict, total=False):
     request: TripRequest
     attraction_pois: list[dict]
+    attraction_preferences: list[str]
+    preference_note: str
     hotel_pois: list[dict]
     restaurant_pois: list[dict]
     breakfast_pois: list[dict]
@@ -109,7 +111,7 @@ class LangGraphTripPlanner:
         result = self.graph.invoke({"request": request, "warnings": []})
         return result["plan"]
 
-    def _keywords(self, system_prompt, request, defaults):
+    def _keyword_response(self, system_prompt, request, defaults):
         try:
             answer = self.llm.invoke([
                 SystemMessage(content=system_prompt),
@@ -117,11 +119,19 @@ class LangGraphTripPlanner:
             ])
             data = json.loads(answer.content.strip().removeprefix("```json").removesuffix("```").strip())
             if isinstance(data, dict):
-                return {key: val.strip() if isinstance(val := data.get(key), str) and 0 < len(val.strip()) <= 30
-                        else default for key, default in defaults.items()}
+                return data
         except Exception:
             pass
-        return defaults
+        return {}
+
+    @staticmethod
+    def _search_term(value):
+        term = normalized_text(value)
+        return term if len(term) <= 30 else ""
+
+    def _keywords(self, system_prompt, request, defaults):
+        data = self._keyword_response(system_prompt, request, defaults)
+        return {key: self._search_term(data.get(key)) or default for key, default in defaults.items()}
 
     def enrich(self, rows):
         fetch = getattr(self.amap, "poi_fields", None)
@@ -132,24 +142,81 @@ class LangGraphTripPlanner:
     def _visits(self, state):
         req = state["request"]
         default = req.preferences[0] + "景点" if req.preferences else "景点"
-        keyword = self._keywords(ATTRACTION_AGENT_PROMPT, req, {"景点": default})["景点"]
+        intent = self._keyword_response(ATTRACTION_AGENT_PROMPT, req, {"景点": default})
+        keyword = self._search_term(intent.get("景点")) or default
+        expansions = intent.get("偏好词")
+        preferences = []
+        if normalized_text(req.free_text_input) and isinstance(expansions, list):
+            terms = [self._search_term(value) for value in expansions]
+            preferences = [term for term in dict.fromkeys(terms) if term and term != keyword][:2]
+
         limit = min(20, max(6, req.travel_days * 3))
+        terms = [keyword, *preferences] if preferences else list(dict.fromkeys([keyword, "景点"]))
+        # 给每个词分配详情查询额度，同时控制额外 MCP 调用。
+        per_term_limit = min(limit, (limit + len(terms) - 1) // len(terms) + 1) if preferences else limit
         search = self.toolkit.tools_for("visits")["search_pois"]
-        for term in dict.fromkeys([keyword, "景点"]):
-            notes = []
+        groups = []
+        notes = []
+        access_blocked = False
+        for term in terms:
             try:
-                rows = search.invoke({"city": req.city, "keywords": term, "limit": limit})
+                rows = search.invoke({"city": req.city, "keywords": term, "limit": per_term_limit})
             except AmapAccessBlocked as exc:
                 rows = exc.partial_pois
-                notes = ["景点查询受高德鉴权或配额限制，已保留可核实的结果"]
+                access_blocked = True
+                notes.append("景点查询受高德鉴权或配额限制，已保留可核实的结果")
             except Exception as exc:
                 log.warning("景点 MCP 查询失败（%s）", type(exc).__name__)
+                if preferences:
+                    notes.append("部分景点检索暂不可用")
                 continue
             candidates = valid_pois(rows)
-            if candidates or notes:
-                return {"attraction_pois": candidates if notes else self.enrich(candidates),
-                        "visit_notes": notes}
-        return {"attraction_pois": [], "visit_notes": ["未查到可核实的同城景点"]}
+            if preferences:
+                candidates = [
+                    poi for poi in candidates
+                    if any(not category.startswith("商务住宅;") for category in
+                           normalized_text(poi.get("type")).split("|"))
+                ]
+            groups.append(candidates)
+            if access_blocked or (candidates and not preferences):
+                break
+
+        candidates = self._diverse_attractions(groups, limit) if preferences else next(
+            (group for group in groups if group), [],
+        )
+        if not candidates:
+            notes.append("未查到可核实的同城景点")
+        elif not access_blocked:
+            candidates = self.enrich(candidates)
+        return {"attraction_pois": candidates, "visit_notes": list(dict.fromkeys(notes)),
+                "attraction_preferences": preferences}
+
+    @staticmethod
+    def _diverse_attractions(groups, limit):
+        """轮流从每个检索词取候选，优先保留尚未覆盖的高德分类。"""
+        candidates = []
+        used_ids = set()
+        used_categories = set()
+        while len(candidates) < limit:
+            selected = False
+            for group in groups:
+                available = [poi for poi in group if poi["id"] not in used_ids]
+                if not available:
+                    continue
+                poi = next(
+                    (row for row in available
+                     if (category := normalized_text(row.get("type"))) and category not in used_categories),
+                    available[0],
+                )
+                candidates.append(poi)
+                used_ids.add(poi["id"])
+                used_categories.add(normalized_text(poi.get("type")))
+                selected = True
+                if len(candidates) == limit:
+                    break
+            if not selected:
+                break
+        return candidates
 
     def _stay(self, state):
         req = state["request"]
@@ -238,7 +305,9 @@ class LangGraphTripPlanner:
         if not state["attraction_pois"]:
             return {"selection": []}
         candidates = [
-            {"index": i, "name": poi["name"], "location": poi["location"]}
+            {"index": i, "name": poi["name"], "location": poi["location"],
+             "category": normalized_text(poi.get("type")),
+             "business_area": normalized_text(poi_business(poi).get("business_area"))}
             for i, poi in enumerate(state["attraction_pois"])
         ]
         try:
@@ -246,6 +315,9 @@ class LangGraphTripPlanner:
                                for i, p in enumerate(state[field])] for field in ("hotel_pois", "restaurant_pois")}
             context["weather"] = [w.model_dump() for w in state["weather_info"]]
             context["notes"] = state["warnings"]
+            preferences = state.get("attraction_preferences")
+            if preferences:
+                context["偏好检索词"] = preferences
             answer = self.llm.invoke([
                 SystemMessage(content=PLANNER_AGENT_PROMPT),
                 HumanMessage(content=PLANNER_INPUT_TEMPLATE.format(
@@ -278,8 +350,9 @@ class LangGraphTripPlanner:
                 if not isinstance(values, list) or len(values) != request.travel_days:
                     return []
                 return [v if type(v) is int and 0 <= v < len(state[field]) else -1 for v in values]
+            note = normalized_text(decision.get("preference_note")) if preferences else ""
             return {"selection": selection, "lodging_choices": choices("hotels", "hotel_pois"),
-                    "meal_choices": choices("meals", "restaurant_pois")}
+                    "meal_choices": choices("meals", "restaurant_pois"), "preference_note": note[:180]}
         except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
             log.warning("LLM selection invalid: %s", exc)
         except Exception as exc:
@@ -378,8 +451,12 @@ class LangGraphTripPlanner:
         except Exception as exc:
             log.warning("LLM suggestions failed: %s", exc)
             suggestions = "请出行前核实开放时间、门票、酒店价格和交通安排。"
-            return {"suggestions": suggestions, "warnings": state["warnings"] + ["模型建议暂不可用"]}
-        return {"suggestions": suggestions}
+            warnings = state["warnings"] + ["模型建议暂不可用"]
+        else:
+            warnings = state["warnings"]
+        if note := state.get("preference_note"):
+            suggestions += f"\n偏好取舍：{note}"
+        return {"suggestions": suggestions, "warnings": warnings}
 
     def nearby_hotels(self, first_stop, preference, *, generic_fallback=False):
         search = self.toolkit.tools_for("hotel_backfill")["search_nearby"]
