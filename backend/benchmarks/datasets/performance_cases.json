@@ -1,0 +1,134 @@
+[
+  {
+    "id": "beijing-culture-1d",
+    "city": "北京",
+    "travel_days": 1,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "历史文化"
+    ]
+  },
+  {
+    "id": "shanghai-city-2d",
+    "city": "上海",
+    "travel_days": 2,
+    "transportation": "公共交通",
+    "accommodation": "商务酒店",
+    "preferences": [
+      "城市观光",
+      "博物馆"
+    ]
+  },
+  {
+    "id": "hangzhou-lake-2d",
+    "city": "杭州",
+    "travel_days": 2,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "自然风光"
+    ],
+    "free_text_input": "希望安排湖边景点"
+  },
+  {
+    "id": "nanjing-history-1d",
+    "city": "南京",
+    "travel_days": 1,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "历史文化"
+    ]
+  },
+  {
+    "id": "chengdu-leisure-3d",
+    "city": "成都",
+    "travel_days": 3,
+    "transportation": "公共交通",
+    "accommodation": "商务酒店",
+    "preferences": [
+      "公园",
+      "美食"
+    ]
+  },
+  {
+    "id": "guangzhou-museum-2d",
+    "city": "广州",
+    "travel_days": 2,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "博物馆"
+    ],
+    "start_offset_days": 1
+  },
+  {
+    "id": "shenzhen-coast-1d",
+    "city": "深圳",
+    "travel_days": 1,
+    "transportation": "出租车",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "自然风光"
+    ]
+  },
+  {
+    "id": "xian-heritage-3d",
+    "city": "西安",
+    "travel_days": 3,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "历史文化",
+      "博物馆"
+    ],
+    "free_text_input": "节奏安排宽松一些"
+  },
+  {
+    "id": "guangzhou-local-walk-1d",
+    "city": "广州",
+    "travel_days": 1,
+    "transportation": "步行",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "历史文化"
+    ],
+    "free_text_input": "想逛有当地生活气息的老街和社区市集，尽量少去网红打卡点"
+  },
+  {
+    "id": "shanghai-architecture-walk-3d",
+    "city": "上海",
+    "travel_days": 3,
+    "transportation": "步行",
+    "accommodation": "舒适型酒店",
+    "preferences": [
+      "历史文化",
+      "艺术"
+    ],
+    "free_text_input": "喜欢历史建筑和老街区，每天想挑一片街区慢慢走。"
+  },
+  {
+    "id": "chongqing-low-walking-2d",
+    "city": "重庆",
+    "travel_days": 2,
+    "transportation": "出租车",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "希望少走路，尽量避开需要连续爬台阶的景点。"
+  },
+  {
+    "id": "suzhou-nearby-hotel-3d",
+    "city": "苏州",
+    "travel_days": 3,
+    "transportation": "公共交通",
+    "accommodation": "舒适型酒店",
+    "preferences": [
+      "历史文化",
+      "自然风光"
+    ],
+    "free_text_input": "想逛园林和水巷，住宿尽量靠近每天的首站。"
+  }
+]

@@ -1,0 +1,609 @@
+[
+  {
+    "id": "guangzhou-local-life-1d",
+    "city": "广州",
+    "travel_days": 1,
+    "transportation": "步行",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "想看看街坊平时去哪买菜，最好能顺路逛逛老街。别安排专门卖纪念品的街。",
+    "evaluation": {
+      "category": "local_life",
+      "positive_intents": [
+        "社区菜市场",
+        "传统生活街巷"
+      ],
+      "negative_intents": [
+        "旅游纪念品商业街"
+      ]
+    }
+  },
+  {
+    "id": "shanghai-local-life-2d",
+    "city": "上海",
+    "travel_days": 2,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "我想一早去逛本地人的菜场，再沿着有弄堂的老马路走走。",
+    "evaluation": {
+      "category": "local_life",
+      "positive_intents": [
+        "社区菜场",
+        "可公开通行的弄堂街区"
+      ],
+      "negative_intents": []
+    }
+  },
+  {
+    "id": "chengdu-local-life-1d",
+    "city": "成都",
+    "travel_days": 1,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "想体验一下成都人坐在树下喝茶、摆龙门阵的那种日常。",
+    "evaluation": {
+      "category": "local_life",
+      "positive_intents": [
+        "露天茶馆",
+        "有公共茶座的公园"
+      ],
+      "negative_intents": []
+    }
+  },
+  {
+    "id": "hangzhou-local-life-2d",
+    "city": "杭州",
+    "travel_days": 2,
+    "transportation": "步行",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "想顺着运河看看沿岸居民的生活，逛逛街坊常去的小市场，别带我去购物中心。",
+    "evaluation": {
+      "category": "local_life",
+      "positive_intents": [
+        "运河沿岸生活街区",
+        "社区集市"
+      ],
+      "negative_intents": [
+        "购物中心"
+      ]
+    }
+  },
+  {
+    "id": "beijing-local-life-1d",
+    "city": "北京",
+    "travel_days": 1,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "想在胡同里走走，看看老北京人平时买东西的地方，不进私人院子。",
+    "evaluation": {
+      "category": "local_life",
+      "positive_intents": [
+        "公共胡同街巷",
+        "社区便民市场"
+      ],
+      "negative_intents": [
+        "私人住宅院落"
+      ]
+    }
+  },
+  {
+    "id": "guangzhou-quiet-exploration-1d",
+    "city": "广州",
+    "travel_days": 1,
+    "transportation": "步行",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "想找个安静看书的地方，喜欢藏在老建筑里的小书店，不想逛大型书城。",
+    "evaluation": {
+      "category": "quiet_exploration",
+      "positive_intents": [
+        "历史建筑内的独立书店"
+      ],
+      "negative_intents": [
+        "大型连锁书城"
+      ]
+    }
+  },
+  {
+    "id": "shanghai-quiet-exploration-2d",
+    "city": "上海",
+    "travel_days": 2,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "想钻进小巷看点当代艺术，偏爱独立展览空间，别安排大型综合美术馆。",
+    "evaluation": {
+      "category": "quiet_exploration",
+      "positive_intents": [
+        "街巷独立画廊",
+        "小型当代艺术空间"
+      ],
+      "negative_intents": [
+        "大型综合美术馆"
+      ]
+    }
+  },
+  {
+    "id": "chengdu-quiet-exploration-1d",
+    "city": "成都",
+    "travel_days": 1,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "不去热门商业街，想找个藏在居民区附近的小园子坐坐。",
+    "evaluation": {
+      "category": "quiet_exploration",
+      "positive_intents": [
+        "社区公园",
+        "街边小游园"
+      ],
+      "negative_intents": [
+        "热门商业步行街"
+      ]
+    }
+  },
+  {
+    "id": "hangzhou-quiet-exploration-2d",
+    "city": "杭州",
+    "travel_days": 2,
+    "transportation": "步行",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "西湖边的大景点以前去过了，这回想去村子里看看茶园，避开西湖主景区。",
+    "evaluation": {
+      "category": "quiet_exploration",
+      "positive_intents": [
+        "村落茶园",
+        "茶村步道"
+      ],
+      "negative_intents": [
+        "西湖主景区内的热门景点"
+      ]
+    }
+  },
+  {
+    "id": "beijing-quiet-exploration-1d",
+    "city": "北京",
+    "travel_days": 1,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "故宫和长城都去过了，想看比较冷门的专题小馆，邮政、钟表之类都行。",
+    "evaluation": {
+      "category": "quiet_exploration",
+      "positive_intents": [
+        "邮政主题展馆",
+        "钟表主题展馆",
+        "其他小型专题博物馆"
+      ],
+      "negative_intents": [
+        "故宫",
+        "长城"
+      ]
+    }
+  },
+  {
+    "id": "guangzhou-nature-1d",
+    "city": "广州",
+    "travel_days": 1,
+    "transportation": "步行",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "想看水鸟，最好有湿地栈道或观鸟台，别安排动物园。",
+    "evaluation": {
+      "category": "nature",
+      "positive_intents": [
+        "湿地观鸟点",
+        "水鸟观测栈道"
+      ],
+      "negative_intents": [
+        "动物园"
+      ]
+    }
+  },
+  {
+    "id": "shanghai-nature-2d",
+    "city": "上海",
+    "travel_days": 2,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "想看看江水汇入大海的地方，最好能沿着滩涂边的步道走一段。",
+    "evaluation": {
+      "category": "nature",
+      "positive_intents": [
+        "河口湿地",
+        "滨海滩涂步道"
+      ],
+      "negative_intents": []
+    }
+  },
+  {
+    "id": "chengdu-nature-1d",
+    "city": "成都",
+    "travel_days": 1,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "更喜欢竹林和林荫小道，想在树下慢慢散步，不打算爬山。",
+    "evaluation": {
+      "category": "nature",
+      "positive_intents": [
+        "竹林步道",
+        "林荫绿道"
+      ],
+      "negative_intents": [
+        "需要登山的景点"
+      ]
+    }
+  },
+  {
+    "id": "hangzhou-nature-2d",
+    "city": "杭州",
+    "travel_days": 2,
+    "transportation": "步行",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "想看湖边的水杉和芦苇，沿着水边走，不想坐游船。",
+    "evaluation": {
+      "category": "nature",
+      "positive_intents": [
+        "滨湖水杉林",
+        "湖滨芦苇湿地"
+      ],
+      "negative_intents": [
+        "游船游览项目"
+      ]
+    }
+  },
+  {
+    "id": "beijing-nature-1d",
+    "city": "北京",
+    "travel_days": 1,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "想找有溪流或小瀑布的山谷，能沿水边走就好。",
+    "evaluation": {
+      "category": "nature",
+      "positive_intents": [
+        "溪谷步道",
+        "山谷瀑布"
+      ],
+      "negative_intents": []
+    }
+  },
+  {
+    "id": "guangzhou-history-1d",
+    "city": "广州",
+    "travel_days": 1,
+    "transportation": "步行",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "喜欢骑楼，想看看过去做买卖的老街是什么样，别安排新建的仿古街。",
+    "evaluation": {
+      "category": "history",
+      "positive_intents": [
+        "历史骑楼街",
+        "传统商贸街遗存"
+      ],
+      "negative_intents": [
+        "新建仿古商业街"
+      ]
+    }
+  },
+  {
+    "id": "shanghai-history-2d",
+    "city": "上海",
+    "travel_days": 2,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "想看看上世纪二三十年代的老建筑，尤其是银行和旅馆的旧址。",
+    "evaluation": {
+      "category": "history",
+      "positive_intents": [
+        "二十世纪二三十年代银行旧址",
+        "同期旅馆建筑"
+      ],
+      "negative_intents": []
+    }
+  },
+  {
+    "id": "chengdu-history-1d",
+    "city": "成都",
+    "travel_days": 1,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "想了解古人怎么灌溉成都平原，想去看留下来的水利工程。",
+    "evaluation": {
+      "category": "history",
+      "positive_intents": [
+        "古代水利工程遗址",
+        "古代灌溉设施"
+      ],
+      "negative_intents": []
+    }
+  },
+  {
+    "id": "hangzhou-history-2d",
+    "city": "杭州",
+    "travel_days": 2,
+    "transportation": "步行",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "对南宋都城的历史感兴趣，想看看考古遗址，不看仿古演出。",
+    "evaluation": {
+      "category": "history",
+      "positive_intents": [
+        "南宋都城遗址",
+        "南宋考古遗址展馆"
+      ],
+      "negative_intents": [
+        "仿古演出"
+      ]
+    }
+  },
+  {
+    "id": "beijing-history-1d",
+    "city": "北京",
+    "travel_days": 1,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "想了解北京的老城防，重点看城门和城墙遗迹，不想逛皇家园林。",
+    "evaluation": {
+      "category": "history",
+      "positive_intents": [
+        "历史城门",
+        "古城墙遗迹"
+      ],
+      "negative_intents": [
+        "皇家园林"
+      ]
+    }
+  },
+  {
+    "id": "guangzhou-family-1d",
+    "city": "广州",
+    "travel_days": 1,
+    "transportation": "步行",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "带六岁孩子出门，他喜欢自己做小实验，想找个能动手的科学场馆。",
+    "evaluation": {
+      "category": "family",
+      "positive_intents": [
+        "儿童科学实验体验馆",
+        "互动科技馆"
+      ],
+      "negative_intents": []
+    }
+  },
+  {
+    "id": "shanghai-family-2d",
+    "city": "上海",
+    "travel_days": 2,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "孩子迷上了火车，想近距离看看老机车，不去普通游乐场。",
+    "evaluation": {
+      "category": "family",
+      "positive_intents": [
+        "有实物机车的铁路展馆",
+        "可参观的机车陈列点"
+      ],
+      "negative_intents": [
+        "普通游乐场"
+      ]
+    }
+  },
+  {
+    "id": "chengdu-family-1d",
+    "city": "成都",
+    "travel_days": 1,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "小朋友最近喜欢恐龙，想找能看恐龙骨架或化石的室内场馆。",
+    "evaluation": {
+      "category": "family",
+      "positive_intents": [
+        "有恐龙骨架的展馆",
+        "室内古生物化石展馆"
+      ],
+      "negative_intents": []
+    }
+  },
+  {
+    "id": "hangzhou-family-2d",
+    "city": "杭州",
+    "travel_days": 2,
+    "transportation": "步行",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "想带孩子体验一次做手工，最好能自己做把扇子或一把纸伞，光卖成品的店就算了。",
+    "evaluation": {
+      "category": "family",
+      "positive_intents": [
+        "亲子制扇工坊",
+        "纸伞制作体验馆"
+      ],
+      "negative_intents": [
+        "仅售成品的店铺"
+      ]
+    }
+  },
+  {
+    "id": "beijing-family-1d",
+    "city": "北京",
+    "travel_days": 1,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "孩子想看星星和行星，白天去也能体验的室内天文展馆优先。",
+    "evaluation": {
+      "category": "family",
+      "positive_intents": [
+        "室内天文展馆",
+        "天象演示厅"
+      ],
+      "negative_intents": []
+    }
+  },
+  {
+    "id": "guangzhou-photography-1d",
+    "city": "广州",
+    "travel_days": 1,
+    "transportation": "步行",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "想拍江面倒影和亮灯后的城市天际线，最好能在江边架相机，不登塔。",
+    "evaluation": {
+      "category": "photography",
+      "positive_intents": [
+        "可拍城市夜景的滨江观景点",
+        "临江天际线取景平台"
+      ],
+      "negative_intents": [
+        "登塔观景项目"
+      ]
+    }
+  },
+  {
+    "id": "shanghai-photography-2d",
+    "city": "上海",
+    "travel_days": 2,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "喜欢拍有轨道和钢结构的工业风照片，想找能公开参观的旧厂区。",
+    "evaluation": {
+      "category": "photography",
+      "positive_intents": [
+        "开放工业遗址",
+        "保留钢结构的旧厂房"
+      ],
+      "negative_intents": []
+    }
+  },
+  {
+    "id": "chengdu-photography-1d",
+    "city": "成都",
+    "travel_days": 1,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "想拍竹影落在红墙上的画面，偏爱园林和古建筑，不去商业摄影棚。",
+    "evaluation": {
+      "category": "photography",
+      "positive_intents": [
+        "兼有竹林和红墙的园林",
+        "有竹影红墙的古建筑群"
+      ],
+      "negative_intents": [
+        "商业摄影棚"
+      ]
+    }
+  },
+  {
+    "id": "hangzhou-photography-2d",
+    "city": "杭州",
+    "travel_days": 2,
+    "transportation": "步行",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "想拍小桥、流水和白墙黛瓦同框的照片，找个沿河的老街区。",
+    "evaluation": {
+      "category": "photography",
+      "positive_intents": [
+        "有传统民居与小桥的滨河街区"
+      ],
+      "negative_intents": []
+    }
+  },
+  {
+    "id": "beijing-photography-1d",
+    "city": "北京",
+    "travel_days": 1,
+    "transportation": "公共交通",
+    "accommodation": "经济型酒店",
+    "preferences": [
+      "休闲"
+    ],
+    "free_text_input": "想在地面上拍老城门和车流的夜景，不去高楼观景台。",
+    "evaluation": {
+      "category": "photography",
+      "positive_intents": [
+        "可从街面拍摄车流的城门夜景点"
+      ],
+      "negative_intents": [
+        "高楼观景台"
+      ]
+    }
+  }
+]
