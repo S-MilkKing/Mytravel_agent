@@ -1,11 +1,23 @@
 import unittest
 from datetime import date
 
-from benchmarks.run import request_for, variants
+from benchmarks.run import request_for, schedule, variants
 from benchmarks.scoring import load_labels, make_review, quality, summarize
 
 
 class BenchmarkTests(unittest.TestCase):
+    def test_balanced_performance_schedule(self):
+        plan = list(schedule("performance", range(12), 3))
+        self.assertEqual(len(plan), 36)
+        for repeat in (1, 2, 3):
+            orders = [o for r, _, o in plan if r == repeat]
+            self.assertEqual(orders.count(["serial", "parallel"]), 6)
+            self.assertEqual(orders.count(["parallel", "serial"]), 6)
+        for case in range(12):
+            a, b, c = [o for _, k, o in plan if k == case]
+            self.assertEqual(a, b[::-1])
+            self.assertEqual(a, c)
+
     def test_dates_and_label_isolation(self):
         case = dict(id="example", city="广州", travel_days=2, start_offset_days=1,
                     transportation="步行", accommodation="民宿", free_text_input="老街",

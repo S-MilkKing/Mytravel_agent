@@ -48,7 +48,19 @@ def variants(experiment, index, repeat):
     return ["A", "C", "B"] if (index+repeat)%2 else ["C", "B", "A"]
 
 
+def schedule(experiment, cases, rounds):
+    for repeat in range(1, rounds + 1):
+        for index, case in enumerate(cases):
+            yield repeat, case, variants(experiment, index, repeat)
+
+
 class BenchPlanner(LangGraphTripPlanner):
+    def _stay(self, state):
+        result = super()._stay(state)
+        self.stay_counts = {k + "_count": len(result.get(k + "_pois", []))
+                            for k in ("hotel", "restaurant", "breakfast")}
+        return result
+
     def _keyword_response(self, purpose, system_prompt, request, defaults):
         intent = super()._keyword_response(purpose, system_prompt, request, defaults)
         if self.variant == "A" and purpose == "visit_keywords":
@@ -154,6 +166,7 @@ def execute(api, planner, tracer, tags, req):
     memory.clear()
     planner.variant = tags["variant"]
     planner.candidates = []
+    planner.stay_counts = {}
     planner.expansions = []
     planner.graph = planner.serial if planner.variant == "serial" else planner.parallel
     row = dict(**tags, complete=False, selected=[], status="error", candidates=[],
@@ -180,6 +193,12 @@ def execute(api, planner, tracer, tags, req):
         row.update(status="error", failure="response")
     else:
         row.update(inspect_plan(events[-1]["plan"], req, planner.candidates))
+    row.update(planner.stay_counts, attraction_count=len(planner.candidates),
+               selected_count=len(row["selected"]),
+               text_calls=row["tools"].get("maps_text_search", 0),
+               around_calls=row["tools"].get("maps_around_search", 0),
+               detail_calls=row["tools"].get("maps_search_detail", 0),
+               weather_calls=row["tools"].get("maps_weather", 0))
     return row
 
 
@@ -197,7 +216,9 @@ def run(args):
     folder.mkdir(parents=True)
     print(folder, flush=True)
     day = args.date or datetime.now(SHANGHAI).date()
-    expected = len(cases)*args.rounds*len(variants(args.experiment, 0, 1))
+    plan = list(schedule(args.experiment, cases, args.rounds))
+    expected = sum(len(order) for _, _, order in plan)
+    warmup = args.experiment == "performance"
     app = FastAPI()
     app.include_router(verified_trip.router, prefix="/api/trip")
     if args.live:
@@ -211,33 +232,42 @@ def run(args):
     planner.serial = planner._build_graph(serial=True)
     write_json(folder/"manifest.json", dict(mode=mode, release=release, cases=cases,
                experiment=args.experiment, date=str(day), rounds=args.rounds, run_id=run_id,
-               model=planner.llm.model_name, expected_runs=expected))
+               model=planner.llm.model_name, expected_runs=expected,
+               warmup_case=cases[0]["id"] if warmup else None,
+               schedule=[dict(round=r, case_id=c["id"], order=o) for r,c,o in plan]))
     failures = 0
     with tracing(args.live, release) as tracer, TestClient(app) as api, \
             patch.object(verified_trip, "get_trip_planner_agent", return_value=planner), \
             (folder/"runs.jsonl").open("x", encoding="utf8") as log:
-        for repeat in range(1, args.rounds+1):
-            for index, case in enumerate(cases):
-                req = request_for(case, day)
-                planner.snapshot = None
-                planner.raw_groups = []
-                if not args.live:
-                    planner.llm.days = req.travel_days
-                    planner.amap.dates = [str(date.fromisoformat(req.start_date)+timedelta(days=i))
-                                          for i in range(req.travel_days)]
-                for variant in variants(args.experiment, index, repeat):
-                    tags = dict(experiment=args.experiment, case_id=case["id"], variant=variant,
-                                round=repeat, travel_days=req.travel_days, run_id=run_id, mode=mode)
-                    try:
-                        row = execute(api, planner, tracer, tags, req)
-                    except Exception as exc:
-                        row = dict(**tags, complete=False, status="error", failure=type(exc).__name__,
-                                   candidates=[], selected=[])
-                    if not row["complete"] or row["status"] == "error":
-                        failures += 1
-                        print(case["id"], variant, row.get("failure", "incomplete"), flush=True)
-                    log.write(json.dumps(row, ensure_ascii=False)+"\n")
-                    log.flush()
+        if warmup:
+            plan.insert(0, (0, cases[0], ["parallel"]))
+        for repeat, case, order in plan:
+            req = request_for(case, day)
+            planner.snapshot = None
+            planner.raw_groups = []
+            if not args.live:
+                planner.llm.days = req.travel_days
+                planner.amap.dates = [str(date.fromisoformat(req.start_date)+timedelta(days=i))
+                                      for i in range(req.travel_days)]
+            for position, variant in enumerate(order, 1):
+                tags = dict(experiment=args.experiment if repeat else "performance_warmup", case_id=case["id"], variant=variant,
+                            round=repeat, travel_days=req.travel_days, run_id=run_id, mode=mode)
+                try:
+                    row = execute(api, planner, tracer, tags, req)
+                except Exception as exc:
+                    row = dict(**tags, complete=False, status="error", failure=type(exc).__name__,
+                               candidates=[], selected=[])
+                row["position"] = position
+                if not repeat:
+                    write_json(folder/"warmup.json", row)
+                    if not row["complete"] or row["status"] != "ok":
+                        raise RuntimeError("预热未通过，已停止，见 warmup.json")
+                    continue
+                if not row["complete"] or row["status"] == "error":
+                    failures += 1
+                    print(case["id"], variant, row.get("failure", "incomplete"), flush=True)
+                log.write(json.dumps(row, ensure_ascii=False)+"\n")
+                log.flush()
     print("runs", expected, "failures/incomplete", failures)
     evaluate(folder)
     return int(bool(failures))

@@ -98,7 +98,9 @@ def summarize(rows, cases, labels):
         metrics = defaultdict(list)
         for r in group:
             for key in ("input_tokens", "output_tokens", "model_calls", "mcp_calls",
-                        "first_stage_ms", "reasoning_tokens"):
+                        "first_stage_ms", "reasoning_tokens", "attraction_count",
+                        "hotel_count", "restaurant_count", "breakfast_count", "selected_count",
+                        "around_calls", "detail_calls", "text_calls", "weather_calls"):
                 if r.get(key) is not None:
                     metrics[key].append(r[key])
             if r["status"] not in ("ok", "degraded"):
