@@ -89,20 +89,25 @@ class LangGraphTripPlanner:
                 timeout=60,
             )
         self.llm = llm
+        self.graph = self._build_graph()
+
+    def _build_graph(self, *, serial=False):
         builder = StateGraph(TripState)
         branches = {"visits": self._visits, "stay": self._stay, "weather": self._weather_agent}
+        previous = START
         for role, agent in branches.items():
             builder.add_node(role, observed_node(role, agent, "agent"))
-            builder.add_edge(START, role)
+            builder.add_edge(previous if serial else START, role)
+            previous = role
         builder.add_node("planner", observed_node("planner", self._planner, "agent"))
         builder.add_node("hotel_backfill", observed_node("hotel_backfill", self._hotel_backfill))
         builder.add_node("assemble", observed_node("assemble", self._assemble))
-        builder.add_edge(list(branches), "planner")
+        builder.add_edge(previous if serial else list(branches), "planner")
         builder.add_conditional_edges("planner", self._route_after_planning,
                                       {"hotel_backfill": "hotel_backfill", "assemble": "assemble"})
         builder.add_edge("hotel_backfill", "assemble")
         builder.add_edge("assemble", END)
-        self.graph = builder.compile()
+        return builder.compile()
 
     def plan_trip(self, request: TripRequest) -> TripPlan:
         start = date.fromisoformat(request.start_date)
@@ -173,12 +178,6 @@ class LangGraphTripPlanner:
                     notes.append("部分景点检索暂不可用")
                 continue
             candidates = valid_pois(rows)
-            if preferences:
-                candidates = [
-                    poi for poi in candidates
-                    if any(not category.startswith("商务住宅;") for category in
-                           normalized_text(poi.get("type")).split("|"))
-                ]
             groups.append(candidates)
             if access_blocked or (candidates and not preferences):
                 break
@@ -199,6 +198,13 @@ class LangGraphTripPlanner:
     @staticmethod
     def _diverse_attractions(groups, limit):
         """轮流从每个检索词取候选，优先保留尚未覆盖的高德分类。"""
+        groups = [
+            [poi for poi in group if any(
+                not category.startswith("商务住宅;")
+                for category in normalized_text(poi.get("type")).split("|")
+            )]
+            for group in groups
+        ]
         candidates = []
         used_ids = set()
         used_categories = set()
