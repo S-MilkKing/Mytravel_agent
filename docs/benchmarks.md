@@ -1,5 +1,7 @@
 # MyAgent 实验与离线评分
 
+[第四阶段实验问题与处理记录](benchmark-retrospective.md) 包含正式结果、降级排查、已验证措施和后续缩小样本的方案。
+
 在 backend 目录运行。默认使用模拟模型、内存 Langfuse 导出器、模拟高德会话与步行响应，经过 FastAPI 的 NDJSON 接口和实际 LangGraph 节点。离线数据只验证程序与计量，模拟延迟、Token、命中率不能用于推断线上效果。
 
 ```powershell
