@@ -3,13 +3,18 @@ import json
 import logging
 from datetime import date
 
+import anyio
+from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
+
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from ...agents.langgraph_trip_planner import get_trip_planner_agent
 from ...models.schemas import DayPlan, TripRequest
+from ...services.amap_control import QueryRun, bind, current
 from ...services.day_routes import walk_day
+from ...services.trip_observability import observe, observe_trip, record
 from ...services.poi_candidates import (
     attraction_from_poi, hotel_from_poi, nearby_hotel_candidates, poi_location, valid_pois,
 )
@@ -18,6 +23,7 @@ from ...services.poi_candidates import (
 logging.getLogger("httpx").setLevel(logging.WARNING)
 router = APIRouter()
 STAGES = {"visits": "游览子 Agent 已返回", "stay": "食宿子 Agent 已返回",
+          "hotel": "住宿子 Agent 已返回", "dining": "餐饮子 Agent 已返回",
           "weather": "天气子 Agent 已返回", "planner": "规划子 Agent 已汇总", "hotel_backfill": "已检查需住宿日期的附近酒店", "assemble": "已整理行程"}
 
 
@@ -39,22 +45,68 @@ def verified(request: TripRequest):
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
-    def generate():
+    def generate(trip):
+        degraded = False
         try:
             planner = get_trip_planner_agent()
             for update in planner.graph.stream({"request": request, "warnings": []}, stream_mode="updates"):
                 for node, state in update.items():
+                    if trip is not None and "first_stage_ms" not in trip.fields:
+                        trip.fields["first_stage_ms"] = trip.elapsed()
                     yield event(stage=STAGES[node])
                     if node == "assemble":
                         plan = state["plan"]
                         if request.transportation == "步行":
                             for day in plan.days:
-                                walk_day(day, planner.amap)
+                                with observe("web.walk_day"):
+                                    walk_day(day, planner.amap)
+                                    missing = sum(leg.meters is None for leg in day.walking_legs)
+                                    record(day_index=day.day_index, unavailable_legs=missing,
+                                           status="degraded" if missing else "ok")
+                                degraded = degraded or bool(missing)
                                 yield event(stage=f"已检查第{day.day_index + 1}天步行路段")
-                        yield event(plan=plan.model_dump())
+                        payload = event(plan=plan.model_dump())
+                        if trip is not None:
+                            record(status="degraded" if degraded or trip.degraded.is_set() else "ok",
+                                   terminal_ms=trip.elapsed())
+                        yield payload
         except Exception:
+            if trip is not None:
+                record(status="error", terminal_ms=trip.elapsed())
             yield event(error="本次未能取得完整行程，请检查服务配置或重试。")
-    return StreamingResponse(generate(), media_type="application/x-ndjson")
+    def traced_events():
+        trip = observe_trip(bool((request.free_text_input or "").strip()))
+        events = generate(trip)
+        if trip is None:
+            yield from events
+            return
+        try:
+            while True:
+                # Starlette 可以在不同线程中推进相邻的 NDJSON 行。
+                with trip.activate():
+                    try:
+                        chunk = next(events)
+                    except StopIteration:
+                        return
+                yield chunk
+        finally:
+            with trip.activate():
+                try:
+                    events.close()
+                finally:
+                    trip.finish()
+
+    async def response_body():
+        events = traced_events()
+        try:
+            with bind(current, QueryRun()):
+                async for chunk in iterate_in_threadpool(events):
+                    yield chunk
+        finally:
+            with anyio.CancelScope(shield=True):
+                await run_in_threadpool(events.close)
+
+    return StreamingResponse(response_body(), media_type="application/x-ndjson")
 
 
 class HotelQuery(BaseModel):

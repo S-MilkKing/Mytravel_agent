@@ -7,6 +7,8 @@ from ..models.schemas import Location
 
 _NODE_TOOLS = {
     "visits": ("search_pois",),
+    "hotel": ("search_pois",),
+    "dining": ("search_pois",),
     "stay": ("search_pois",),
     "weather": ("forecast",),
     "hotel_backfill": ("search_nearby",),

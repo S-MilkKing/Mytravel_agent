@@ -15,9 +15,11 @@ from langgraph.graph import END, START, StateGraph
 
 from ..config import get_settings
 from ..models.schemas import DayPlan, Meal, TripPlan, TripRequest, WeatherInfo
+from ..services.amap_control import QueryRun, bind, current, section
 from ..services.amap_toolkit import AmapToolkit
 from ..services.amap_web import AmapClient
 from ..services.graph_amap_mcp import AmapAccessBlocked, GraphAmapMCP
+from ..services.trip_observability import invoke_model, mark_degraded, observed_node, record
 from ..services.poi_candidates import (
     attraction_from_poi,
     hotel_from_poi,
@@ -36,6 +38,8 @@ from .langgraph_prompts import (
     PLANNER_AGENT_PROMPT,
     PLANNER_INPUT_TEMPLATE,
     STAY_AGENT_PROMPT,
+    HOTEL_AGENT_PROMPT,
+    DINING_AGENT_PROMPT,
     TRIP_ADVICE_INPUT_TEMPLATE,
     TRIP_ADVICE_PROMPT,
     WEATHER_AGENT_PROMPT,
@@ -54,6 +58,8 @@ class TripState(TypedDict, total=False):
     breakfast_pois: list[dict]
     visit_notes: list[str]
     stay_notes: list[str]
+    hotel_notes: list[str]
+    dining_notes: list[str]
     hotel_lookup_blocked: bool
     weather_notes: list[str]
     lodging_choices: list[int]
@@ -88,32 +94,39 @@ class LangGraphTripPlanner:
                 timeout=60,
             )
         self.llm = llm
+        self.graph = self._build_graph()
+
+    def _build_graph(self, *, serial=False, split=True):
         builder = StateGraph(TripState)
-        branches = {"visits": self._visits, "stay": self._stay, "weather": self._weather_agent}
+        food_and_stay = {"hotel": self._hotel, "dining": self._dining} if split else {"stay": self._stay}
+        branches = {"visits": self._visits, **food_and_stay, "weather": self._weather_agent}
+        previous = START
         for role, agent in branches.items():
-            builder.add_node(role, agent)
-            builder.add_edge(START, role)
-        builder.add_node("planner", self._planner)
-        builder.add_node("hotel_backfill", self._hotel_backfill)
-        builder.add_node("assemble", self._assemble)
-        builder.add_edge(list(branches), "planner")
+            builder.add_node(role, observed_node(role, agent, "agent"))
+            builder.add_edge(previous if serial else START, role)
+            previous = role
+        builder.add_node("planner", observed_node("planner", self._planner, "agent"))
+        builder.add_node("hotel_backfill", observed_node("hotel_backfill", self._hotel_backfill))
+        builder.add_node("assemble", observed_node("assemble", self._assemble))
+        builder.add_edge(previous if serial else list(branches), "planner")
         builder.add_conditional_edges("planner", self._route_after_planning,
                                       {"hotel_backfill": "hotel_backfill", "assemble": "assemble"})
         builder.add_edge("hotel_backfill", "assemble")
         builder.add_edge("assemble", END)
-        self.graph = builder.compile()
+        return builder.compile()
 
     def plan_trip(self, request: TripRequest) -> TripPlan:
         start = date.fromisoformat(request.start_date)
         end = date.fromisoformat(request.end_date)
         if (end - start).days + 1 != request.travel_days:
             raise ValueError("开始日期、结束日期与旅行天数不一致")
-        result = self.graph.invoke({"request": request, "warnings": []})
+        with bind(current, QueryRun()):
+            result = self.graph.invoke({"request": request, "warnings": []})
         return result["plan"]
 
-    def _keyword_response(self, system_prompt, request, defaults):
+    def _keyword_response(self, purpose, system_prompt, request, defaults):
         try:
-            answer = self.llm.invoke([
+            answer = invoke_model(self.llm, purpose, [
                 SystemMessage(content=system_prompt),
                 HumanMessage(content=json.dumps({"需求": request.model_dump(), "类别": defaults}, ensure_ascii=False)),
             ])
@@ -122,6 +135,7 @@ class LangGraphTripPlanner:
                 return data
         except Exception:
             pass
+        mark_degraded(fallback="default_keywords")
         return {}
 
     @staticmethod
@@ -129,8 +143,8 @@ class LangGraphTripPlanner:
         term = normalized_text(value)
         return term if len(term) <= 30 else ""
 
-    def _keywords(self, system_prompt, request, defaults):
-        data = self._keyword_response(system_prompt, request, defaults)
+    def _keywords(self, purpose, system_prompt, request, defaults):
+        data = self._keyword_response(purpose, system_prompt, request, defaults)
         return {key: self._search_term(data.get(key)) or default for key, default in defaults.items()}
 
     def enrich(self, rows):
@@ -142,7 +156,7 @@ class LangGraphTripPlanner:
     def _visits(self, state):
         req = state["request"]
         default = req.preferences[0] + "景点" if req.preferences else "景点"
-        intent = self._keyword_response(ATTRACTION_AGENT_PROMPT, req, {"景点": default})
+        intent = self._keyword_response("visit_keywords", ATTRACTION_AGENT_PROMPT, req, {"景点": default})
         keyword = self._search_term(intent.get("景点")) or default
         expansions = intent.get("偏好词")
         preferences = []
@@ -164,19 +178,13 @@ class LangGraphTripPlanner:
             except AmapAccessBlocked as exc:
                 rows = exc.partial_pois
                 access_blocked = True
-                notes.append("景点查询受高德鉴权或配额限制，已保留可核实的结果")
+                notes.append(f"{exc.reason}，已保留可核实的景点")
             except Exception as exc:
                 log.warning("景点 MCP 查询失败（%s）", type(exc).__name__)
                 if preferences:
                     notes.append("部分景点检索暂不可用")
                 continue
             candidates = valid_pois(rows)
-            if preferences:
-                candidates = [
-                    poi for poi in candidates
-                    if any(not category.startswith("商务住宅;") for category in
-                           normalized_text(poi.get("type")).split("|"))
-                ]
             groups.append(candidates)
             if access_blocked or (candidates and not preferences):
                 break
@@ -184,6 +192,9 @@ class LangGraphTripPlanner:
         candidates = self._diverse_attractions(groups, limit) if preferences else next(
             (group for group in groups if group), [],
         )
+        record(search_term_count=len(terms), access_blocked=access_blocked)
+        if notes or not candidates:
+            mark_degraded(visit_results_incomplete=True)
         if not candidates:
             notes.append("未查到可核实的同城景点")
         elif not access_blocked:
@@ -194,6 +205,13 @@ class LangGraphTripPlanner:
     @staticmethod
     def _diverse_attractions(groups, limit):
         """轮流从每个检索词取候选，优先保留尚未覆盖的高德分类。"""
+        groups = [
+            [poi for poi in group if any(
+                not category.startswith("商务住宅;")
+                for category in normalized_text(poi.get("type")).split("|")
+            )]
+            for group in groups
+        ]
         candidates = []
         used_ids = set()
         used_categories = set()
@@ -220,52 +238,86 @@ class LangGraphTripPlanner:
 
     def _stay(self, state):
         req = state["request"]
-        terms = self._keywords(STAY_AGENT_PROMPT, req, {"酒店": req.accommodation, "餐厅": "餐厅", "早餐": "早餐店"})
-        search = self.toolkit.tools_for("stay")["search_pois"]
-        result = {"stay_notes": [], "hotel_lookup_blocked": False}
-        for category, field in [("酒店", "hotel_pois"), ("餐厅", "restaurant_pois"), ("早餐", "breakfast_pois")]:
+        terms = self._keywords(
+            "stay_keywords", STAY_AGENT_PROMPT, req, {"酒店": req.accommodation, "餐厅": "餐厅", "早餐": "早餐店"},
+        )
+        return self._retrieve(state, "stay", terms)
+
+    def _hotel(self, state):
+        req = state["request"]
+        terms = self._keywords("hotel_keywords", HOTEL_AGENT_PROMPT, req, {"酒店": req.accommodation})
+        return self._retrieve(state, "hotel", terms)
+
+    def _dining(self, state):
+        terms = self._keywords("dining_keywords", DINING_AGENT_PROMPT, state["request"],
+                               {"餐厅": "餐厅", "早餐": "早餐店"})
+        return self._retrieve(state, "dining", terms)
+
+    def _retrieve(self, state, role, terms):
+        req = state["request"]
+        search = self.toolkit.tools_for(role)["search_pois"]
+        notes = []
+        result = {role + "_notes": notes}
+        if "酒店" in terms:
+            result["hotel_lookup_blocked"] = False
+        for category in terms:
+            field = {"酒店": "hotel_pois", "餐厅": "restaurant_pois", "早餐": "breakfast_pois"}[category]
             try:
-                rows = search.invoke({
-                    "city": req.city,
-                    "keywords": terms[category],
-                    "limit": {"酒店": 10, "餐厅": 8, "早餐": 5}[category],
-                })
-                result[field] = self.enrich(valid_pois(rows))
+                nights = req.travel_days - 1 + int(req.include_final_night)
+                needed = {"酒店": max(4, nights), "餐厅": max(4, 2 * req.travel_days),
+                          "早餐": max(2, req.travel_days)}[category]
+                with section(field, needed):
+                    rows = search.invoke({
+                        "city": req.city, "keywords": terms[category],
+                        "limit": {"酒店": 10, "餐厅": 8, "早餐": 5}[category],
+                    })
+                    result[field] = self.enrich(valid_pois(rows))
                 if not result[field]:
-                    result["stay_notes"].append(f"未找到匹配{category}")
+                    if category in ("餐厅", "早餐"):
+                        mark_degraded(meal_candidates_incomplete=True)
+                    notes.append(f"未找到匹配{category}")
             except Exception as exc:
                 log.warning("%s MCP 查询失败（%s）", category, type(exc).__name__)
+                mark_degraded(stay_query_incomplete=True)
                 result[field] = []
                 if isinstance(exc, AmapAccessBlocked):
                     result[field] = valid_pois(exc.partial_pois)
                 if category == "酒店" and isinstance(exc, AmapAccessBlocked):
                     result["hotel_lookup_blocked"] = True
-                    result["stay_notes"].append("酒店查询受高德鉴权或配额限制，已跳过自动补查")
+                    notes.append(f"{exc.reason}，已跳过酒店自动补查")
+                elif isinstance(exc, AmapAccessBlocked):
+                    notes.append(f"{exc.reason}，{category}候选可能不完整")
                 else:
-                    result["stay_notes"].append(f"{category}查询暂不可用")
+                    notes.append(f"{category}查询暂不可用")
         return result
 
     def _weather_agent(self, state):
         try:
             result = self._weather(state)
         except Exception:
+            mark_degraded(forecast_incomplete=True)
             return {"weather_info": [], "weather_notes": ["天气查询暂不可用"]}
         notes = list(result["warnings"])
+        if notes:
+            mark_degraded(forecast_incomplete=True)
         if result["weather_info"]:
             try:
-                answer = self.llm.invoke([
+                answer = invoke_model(self.llm, "weather_summary", [
                     SystemMessage(content=WEATHER_AGENT_PROMPT),
                     HumanMessage(content=json.dumps([w.model_dump() for w in result["weather_info"]], ensure_ascii=False)),
                 ])
                 if isinstance(answer.content, str) and answer.content.strip():
                     notes.append(answer.content[:200])
             except Exception:
+                mark_degraded(fallback="raw_forecast")
                 notes.append("已保留原始天气预报")
         return {"weather_info": result["weather_info"], "weather_notes": notes}
 
     def _planner(self, state):
         combined = dict(state)
-        combined["warnings"] = state["visit_notes"] + state["stay_notes"] + state["weather_notes"]
+        combined["warnings"] = [note for key in ("visit_notes", "stay_notes", "hotel_notes",
+                                                       "dining_notes", "weather_notes")
+                                for note in state.get(key, [])]
         for step in (self._select, self._schedule, self._suggest):
             combined.update(step(combined))
         return {key: combined[key] for key in ("days", "suggestions", "warnings")}
@@ -318,7 +370,7 @@ class LangGraphTripPlanner:
             preferences = state.get("attraction_preferences")
             if preferences:
                 context["偏好检索词"] = preferences
-            answer = self.llm.invoke([
+            answer = invoke_model(self.llm, "select_candidates", [
                 SystemMessage(content=PLANNER_AGENT_PROMPT),
                 HumanMessage(content=PLANNER_INPUT_TEMPLATE.format(
                     city=request.city,
@@ -357,6 +409,7 @@ class LangGraphTripPlanner:
             log.warning("LLM selection invalid: %s", exc)
         except Exception as exc:
             log.warning("LLM selection failed: %s", exc)
+        mark_degraded(fallback="candidate_query_order")
         return {
             "selection": [],
             "warnings": state["warnings"] + ["模型景点安排不可用，已按查询顺序分配"],
@@ -441,7 +494,7 @@ class LangGraphTripPlanner:
             weather="；".join(weather) or "暂无",
         )
         try:
-            answer = self.llm.invoke([
+            answer = invoke_model(self.llm, "trip_advice", [
                 SystemMessage(content=TRIP_ADVICE_PROMPT),
                 HumanMessage(content=prompt),
             ])
@@ -450,6 +503,7 @@ class LangGraphTripPlanner:
                 raise ValueError("模型返回空建议")
         except Exception as exc:
             log.warning("LLM suggestions failed: %s", exc)
+            mark_degraded(advice_fallback=True)
             suggestions = "请出行前核实开放时间、门票、酒店价格和交通安排。"
             warnings = state["warnings"] + ["模型建议暂不可用"]
         else:
@@ -486,7 +540,9 @@ class LangGraphTripPlanner:
         warnings = list(state["warnings"])
         days = list(state["days"])
         searched = {}
-        for day in self._days_needing_hotel(state):
+        days_needing_hotel = self._days_needing_hotel(state)
+        record(trigger="no_nearby_hotel", requested_day_count=len(days_needing_hotel))
+        for day in days_needing_hotel:
             stop = day.attractions[0].location
             center = (stop.longitude, stop.latitude)
             access_blocked = False
@@ -494,13 +550,15 @@ class LangGraphTripPlanner:
                 try:
                     searched[center] = self.nearby_hotels(stop, day.accommodation)
                 except AmapAccessBlocked as exc:
-                    warnings.append("高德鉴权或配额限制，已停止后续自动住宿补查")
+                    warnings.append(f"{exc.reason}，已停止后续自动住宿补查")
                     searched[center] = self._hotels_from_candidates(exc.partial_pois, stop, enrich=False) if exc.partial_pois else None
                     access_blocked = True
                 except Exception as exc:
                     log.warning("周边住宿补查失败（%s）", type(exc).__name__)
                     searched[center] = None
             hotels = searched[center]
+            if access_blocked or not hotels:
+                mark_degraded(hotel_backfill_incomplete=True)
             if hotels:
                 days[day.day_index] = day.model_copy(update={"hotel": hotels[0], "hotel_options": hotels[1:]})
             elif hotels is None:
@@ -509,6 +567,7 @@ class LangGraphTripPlanner:
                 warnings.append(f"{day.date} 首站 5 公里内未查到符合条件的住宿")
             if access_blocked:
                 break
+        record(searched_first_stop_count=len(searched))
         return {"days": days, "warnings": warnings}
 
     def _assemble(self, state: TripState) -> dict:
