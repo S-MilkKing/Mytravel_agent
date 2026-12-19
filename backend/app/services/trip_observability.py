@@ -10,6 +10,7 @@ from threading import Event
 from time import perf_counter
 
 from ..config import get_settings
+from .amap_control import section
 
 log = logging.getLogger(__name__)
 _current_observation = ContextVar("trip_current_observation", default=None)
@@ -158,7 +159,7 @@ def observe(name, kind="span"):
 def observed_node(name, run, kind="chain"):
     @wraps(run)
     def invoke(state):
-        with observe("graph." + name, kind):
+        with section(name), observe("graph." + name, kind):
             result = run(state)
             if _current_observation.get() is None:
                 return result

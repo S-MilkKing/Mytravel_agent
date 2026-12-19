@@ -2,6 +2,9 @@
 import asyncio
 import logging
 import re
+from time import monotonic
+
+from .amap_control import current
 from contextlib import AsyncExitStack, asynccontextmanager
 
 log = logging.getLogger(__name__)
@@ -47,11 +50,18 @@ class GraphAmapMCP:
     @staticmethod
     async def _call(client, name, args):
         with observe("mcp." + name, "tool"):
+            start = monotonic()
+            status = "unknown"
             try:
                 data = await GraphAmapMCP._request(client, name, args)
-            except AmapAccessBlocked:
+                status = "ok"
+            except AmapAccessBlocked as exc:
+                status = str(exc) if str(exc) in _BLOCKED_CODES else "unknown"
                 record(status="blocked")
                 raise
+            finally:
+                if run := current.get():
+                    run.log(name, code=status, upstream_ms=round((monotonic()-start)*1000, 2))
             if name in {"maps_text_search", "maps_around_search"}:
                 count = len(data["pois"]) if isinstance(data.get("pois"), list) else 0
             elif name == "maps_weather":
@@ -70,7 +80,7 @@ class GraphAmapMCP:
             detail = str(data.get("error", "")) if isinstance(data, dict) else ""
             code = re.search(r": ([A-Z_]{3,50}|[0-9]{5})$", detail)
             status = code[1] if code else ""
-            log.warning("%s 查询失败（%s）", name, status or "未提供状态码")
+            log.warning("%s 查询失败（%s）", name, status if status in _BLOCKED_CODES else "unknown")
             if status in _BLOCKED_CODES:
                 raise AmapAccessBlocked(status)
             raise RuntimeError("高德 MCP 查询失败")

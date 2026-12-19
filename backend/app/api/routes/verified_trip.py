@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from ...agents.langgraph_trip_planner import get_trip_planner_agent
 from ...models.schemas import DayPlan, TripRequest
+from ...services.amap_control import QueryRun, bind, current
 from ...services.day_routes import walk_day
 from ...services.trip_observability import observe, observe_trip, record
 from ...services.poi_candidates import (
@@ -97,8 +98,9 @@ def verified(request: TripRequest):
     async def response_body():
         events = traced_events()
         try:
-            async for chunk in iterate_in_threadpool(events):
-                yield chunk
+            with bind(current, QueryRun()):
+                async for chunk in iterate_in_threadpool(events):
+                    yield chunk
         finally:
             with anyio.CancelScope(shield=True):
                 await run_in_threadpool(events.close)

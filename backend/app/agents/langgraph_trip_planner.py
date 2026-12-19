@@ -15,6 +15,7 @@ from langgraph.graph import END, START, StateGraph
 
 from ..config import get_settings
 from ..models.schemas import DayPlan, Meal, TripPlan, TripRequest, WeatherInfo
+from ..services.amap_control import QueryRun, bind, current, section
 from ..services.amap_toolkit import AmapToolkit
 from ..services.amap_web import AmapClient
 from ..services.graph_amap_mcp import AmapAccessBlocked, GraphAmapMCP
@@ -114,7 +115,8 @@ class LangGraphTripPlanner:
         end = date.fromisoformat(request.end_date)
         if (end - start).days + 1 != request.travel_days:
             raise ValueError("开始日期、结束日期与旅行天数不一致")
-        result = self.graph.invoke({"request": request, "warnings": []})
+        with bind(current, QueryRun()):
+            result = self.graph.invoke({"request": request, "warnings": []})
         return result["plan"]
 
     def _keyword_response(self, purpose, system_prompt, request, defaults):
@@ -238,12 +240,12 @@ class LangGraphTripPlanner:
         result = {"stay_notes": [], "hotel_lookup_blocked": False}
         for category, field in [("酒店", "hotel_pois"), ("餐厅", "restaurant_pois"), ("早餐", "breakfast_pois")]:
             try:
-                rows = search.invoke({
-                    "city": req.city,
-                    "keywords": terms[category],
-                    "limit": {"酒店": 10, "餐厅": 8, "早餐": 5}[category],
-                })
-                result[field] = self.enrich(valid_pois(rows))
+                with section(field):
+                    rows = search.invoke({
+                        "city": req.city, "keywords": terms[category],
+                        "limit": {"酒店": 10, "餐厅": 8, "早餐": 5}[category],
+                    })
+                    result[field] = self.enrich(valid_pois(rows))
                 if not result[field]:
                     if category in ("餐厅", "早餐"):
                         mark_degraded(meal_candidates_incomplete=True)

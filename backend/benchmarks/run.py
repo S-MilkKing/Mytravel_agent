@@ -25,6 +25,8 @@ from app.api.routes import verified_trip
 from app.config import get_settings
 from app.models.schemas import TripRequest
 from app.services import trip_observability as obs
+from app.services.amap_control import QueryRun
+from fastapi.encoders import jsonable_encoder
 from .offline import OfflineMap, OfflineModel
 from .scoring import evaluate, inspect_plan, write_json
 
@@ -55,6 +57,13 @@ def schedule(experiment, cases, rounds):
 
 
 class BenchPlanner(LangGraphTripPlanner):
+    def _select(self, state):
+        # 仅冻结实验数据集的决策输入；不记录消息、客户端、密钥或模型响应。
+        keys = ("request", "attraction_pois", "attraction_preferences", "hotel_pois",
+                "restaurant_pois", "breakfast_pois", "weather_info", "warnings")
+        self.decision_input = jsonable_encoder({k: state[k] for k in keys if k in state})
+        return super()._select(state)
+
     def _stay(self, state):
         result = super()._stay(state)
         self.stay_counts = {k + "_count": len(result.get(k + "_pois", []))
@@ -164,6 +173,8 @@ def measure(spans, tags):
 def execute(api, planner, tracer, tags, req):
     client, memory = tracer
     memory.clear()
+    planner.decision_input = None
+    run = QueryRun()
     planner.variant = tags["variant"]
     planner.candidates = []
     planner.stay_counts = {}
@@ -176,7 +187,7 @@ def execute(api, planner, tracer, tags, req):
             super().__init__(*args, **kwargs)
             self.fields.update(tags)
 
-    with patch.object(obs, "Observation", GroupedObservation):
+    with patch.object(obs, "Observation", GroupedObservation), patch.object(verified_trip, "QueryRun", return_value=run):
         started = perf_counter()
         response = api.post("/api/trip/verified", json=req.model_dump())
         row["elapsed_ms"] = round((perf_counter()-started)*1000, 3)
@@ -193,6 +204,7 @@ def execute(api, planner, tracer, tags, req):
         row.update(status="error", failure="response")
     else:
         row.update(inspect_plan(events[-1]["plan"], req, planner.candidates))
+    row["diagnostics"] = run.events
     row.update(planner.stay_counts, attraction_count=len(planner.candidates),
                selected_count=len(row["selected"]),
                text_calls=row["tools"].get("maps_text_search", 0),
@@ -254,6 +266,10 @@ def run(args):
                             round=repeat, travel_days=req.travel_days, run_id=run_id, mode=mode)
                 try:
                     row = execute(api, planner, tracer, tags, req)
+                    if planner.decision_input is not None:
+                        path = folder / (row["trace_id"] + ".decision.json")
+                        write_json(path, planner.decision_input)
+                        row["decision_sha256"] = sha256(path.read_bytes()).hexdigest()
                 except Exception as exc:
                     row = dict(**tags, complete=False, status="error", failure=type(exc).__name__,
                                candidates=[], selected=[])
