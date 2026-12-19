@@ -18,6 +18,13 @@ class BenchmarkTests(unittest.TestCase):
             self.assertEqual(a, b[::-1])
             self.assertEqual(a, c)
 
+    def test_governance_orders(self):
+        orders = [tuple(order) for _, _, order in schedule("governance", range(6), 1)]
+        self.assertEqual(len(set(orders)), 6)
+        for variant in ("baseline", "managed", "split"):
+            self.assertEqual(sum(order[0] == variant for order in orders), 2)
+        self.assertEqual(variants("smoke", 0, 1), ["split"])
+
     def test_dates_and_label_isolation(self):
         case = dict(id="example", city="广州", travel_days=2, start_offset_days=1,
                     transportation="步行", accommodation="民宿", free_text_input="老街",

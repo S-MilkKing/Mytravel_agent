@@ -25,7 +25,7 @@ from app.api.routes import verified_trip
 from app.config import get_settings
 from app.models.schemas import TripRequest
 from app.services import trip_observability as obs
-from app.services.amap_control import Budget, QueryRun
+from app.services.amap_control import Budget, Gate, QueryRun, shared_gate
 from fastapi.encoders import jsonable_encoder
 from .offline import OfflineMap, OfflineModel
 from .scoring import evaluate, inspect_plan, write_json
@@ -43,7 +43,16 @@ def request_for(case, day):
     return TripRequest(**values, start_date=start.isoformat(), end_date=end.isoformat())
 
 
+STAGE5 = ("beijing-culture-1d", "shenzhen-coast-1d", "shanghai-city-2d",
+          "chongqing-low-walking-2d", "xian-heritage-3d", "shanghai-architecture-walk-3d")
+
+
 def variants(experiment, index, repeat):
+    if experiment == "smoke":
+        return ["split"]
+    if experiment == "governance":
+        from itertools import permutations
+        return list(tuple(permutations(("baseline", "managed", "split")))[(index+repeat-1) % 6])
     if experiment == "performance":
         return ["serial", "parallel"] if (index+repeat)%2 else ["parallel", "serial"]
     # C 采集各来源的原始候选，B 复用该快照，重跑顺序合并及下游决策。
@@ -170,12 +179,16 @@ def execute(api, planner, tracer, tags, req):
     client, memory = tracer
     memory.clear()
     planner.decision_input = None
-    run = QueryRun(batch=planner.batch, **({} if tags["mode"] == "live" else {"gate": None}))
+    baseline = tags["variant"] == "baseline"
+    gate = planner.reference_gate if baseline else shared_gate
+    run = QueryRun(batch=planner.batch, governed=not baseline,
+                   gate=gate if tags["mode"] == "live" else None)
     planner.variant = tags["variant"]
     planner.candidates = []
     planner.stay_counts = {}
     planner.expansions = []
-    planner.graph = planner.serial if planner.variant == "serial" else planner.parallel
+    planner.graph = {"serial": planner.serial, "baseline": planner.combined,
+                     "managed": planner.combined}.get(planner.variant, planner.parallel)
     row = dict(**tags, complete=False, selected=[], status="error", candidates=[],
                replay=planner.variant == "B")
     class GroupedObservation(obs.Observation):
@@ -212,8 +225,13 @@ def execute(api, planner, tracer, tags, req):
 
 
 def run(args):
-    file = BASE/"benchmarks"/"datasets"/(args.experiment+"_cases.json")
+    dataset = "preference" if args.experiment == "preference" else "performance"
+    file = BASE/"benchmarks"/"datasets"/(dataset+"_cases.json")
     cases = json.loads(file.read_text(encoding="utf8"))
+    if args.experiment in ("smoke", "governance"):
+        index = {case["id"]: case for case in cases}
+        ids = STAGE5 if args.experiment == "governance" else (STAGE5[0], STAGE5[4])
+        cases = [index[key] for key in ids]
     if args.case:
         cases = [c for c in cases if c["id"] in args.case]
         if {c["id"] for c in cases} != set(args.case):
@@ -238,11 +256,15 @@ def run(args):
         planner.amap = OfflineMap()
         planner.query_tools._client = planner.amap.session
     planner.batch = Budget(args.budget)
+    planner.reference_gate = Gate(get_settings().amap_qps, 2)
+    planner.combined = planner._build_graph(split=False)
     planner.parallel = planner.graph
     planner.serial = planner._build_graph(serial=True)
     write_json(folder/"manifest.json", dict(mode=mode, release=release, cases=cases,
                experiment=args.experiment, date=str(day), rounds=args.rounds, run_id=run_id,
                model=planner.llm.model_name, expected_runs=expected,
+               budget=args.budget, qps=get_settings().amap_qps,
+               detail_concurrency=get_settings().amap_detail_concurrency,
                warmup_case=cases[0]["id"] if warmup else None,
                schedule=[dict(round=r, case_id=c["id"], order=o) for r,c,o in plan]))
     failures = 0
@@ -275,6 +297,8 @@ def run(args):
                     row = dict(**tags, complete=False, status="error", failure=type(exc).__name__,
                                candidates=[], selected=[])
                 row["position"] = position
+                row["batch_used"] = planner.batch.used
+                print(case["id"], variant, row["status"], "amap", planner.batch.used, flush=True)
                 if not repeat:
                     write_json(folder/"warmup.json", row)
                     if not row["complete"] or row["status"] != "ok":
@@ -285,6 +309,9 @@ def run(args):
                     print(case["id"], variant, row.get("failure", "incomplete"), flush=True)
                 log.write(json.dumps(row, ensure_ascii=False)+"\n")
                 log.flush()
+                if args.live and (planner.batch.stop or row["status"] == "error"):
+                    print("stopped", planner.batch.stop or "error", flush=True)
+                    return 1
     print("runs", expected, "failures/incomplete", failures)
     evaluate(folder)
     return int(bool(failures))
@@ -302,12 +329,12 @@ original_connect = socket.socket.connect
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("experiment", choices=["performance", "preference", "score"])
+    parser.add_argument("experiment", choices=["performance", "preference", "smoke", "governance", "score"])
     parser.add_argument("--case", action="append")
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--date", type=date.fromisoformat)
     parser.add_argument("--live", action="store_true", help="使用真实模型、高德及 Langfuse Cloud")
-    parser.add_argument("--budget", type=int, default=10000)
+    parser.add_argument("--budget", type=int, default=None)
     parser.add_argument("--folder", type=Path)
     args = parser.parse_args()
     if args.experiment == "score":
@@ -315,6 +342,10 @@ def main():
             parser.error("score 仅接受本地 --folder")
         print(json.dumps(evaluate(args.folder), ensure_ascii=False, indent=2))
         return 0
+    if args.budget is None:
+        args.budget = 650 if args.live else 10000
+    if args.budget < 1:
+        parser.error("--budget 必须为正数")
     if args.rounds < 1 or args.folder:
         parser.error("轮次必须为正数，--folder 仅用于 score")
     if not args.live:
