@@ -123,3 +123,8 @@ class ControlTests(unittest.TestCase):
                 asyncio.run(GraphAmapMCP._call(None, "maps_weather", {}))
         self.assertEqual(run.events[0]["code"], "unknown")
         self.assertNotIn("private", str(run.events))
+
+    def test_local_stop_reason_is_not_an_upstream_error(self):
+        self.assertIn("本地", AmapAccessBlocked("budget").reason)
+        self.assertIn("频率", AmapAccessBlocked("10020").reason)
+        self.assertNotIn("private", AmapAccessBlocked("private").reason)

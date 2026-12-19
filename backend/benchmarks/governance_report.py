@@ -32,7 +32,10 @@ def compare(rows):
         if row["variant"] in group:
             raise ValueError("重复的实验组记录")
         group[row["variant"]] = row
-    valid = [g for g in triples.values() if all(g.get(k, {}).get("complete") for k in ARMS)]
+    valid = [g for g in triples.values()
+             if all(g.get(k, {}).get("complete") for k in ARMS)
+             and not any(e.get("code") == "budget" for r in g.values()
+                         for e in r.get("diagnostics", []))]
     clean = [g for g in valid if all(g[k]["status"] == "ok" for k in ARMS)]
 
     def summarize(groups):

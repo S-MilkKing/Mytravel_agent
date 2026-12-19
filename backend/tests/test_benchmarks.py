@@ -27,6 +27,8 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(report["all_attempts"]["n"], 11)
         self.assertEqual(report["matched"]["managed"]["n"], 2)
         self.assertEqual(report["non_degraded"]["split"]["n"], 1)
+        rows[0]["diagnostics"] = [{"code": "budget", "tool": "denied"}]
+        self.assertEqual(compare(rows)["matched"]["managed"]["n"], 1)
 
     def test_governance_orders(self):
         orders = [tuple(order) for _, _, order in schedule("governance", range(6), 1)]

@@ -33,6 +33,14 @@ class AmapAccessBlocked(RuntimeError):
         super().__init__(code)
         self.partial_pois = list(partial_pois)
 
+    @property
+    def reason(self):
+        if str(self) == "budget":
+            return "本地高德请求预算已用完"
+        if str(self) in RATE:
+            return "高德访问频率受限"
+        return "高德访问受限"
+
 
 class GraphAmapMCP:
     def __init__(self, key):

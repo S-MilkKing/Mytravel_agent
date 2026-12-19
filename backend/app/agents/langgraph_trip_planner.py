@@ -178,7 +178,7 @@ class LangGraphTripPlanner:
             except AmapAccessBlocked as exc:
                 rows = exc.partial_pois
                 access_blocked = True
-                notes.append("景点查询受高德鉴权或配额限制，已保留可核实的结果")
+                notes.append(f"{exc.reason}，已保留可核实的景点")
             except Exception as exc:
                 log.warning("景点 MCP 查询失败（%s）", type(exc).__name__)
                 if preferences:
@@ -284,7 +284,9 @@ class LangGraphTripPlanner:
                     result[field] = valid_pois(exc.partial_pois)
                 if category == "酒店" and isinstance(exc, AmapAccessBlocked):
                     result["hotel_lookup_blocked"] = True
-                    notes.append("酒店查询受高德鉴权或配额限制，已跳过自动补查")
+                    notes.append(f"{exc.reason}，已跳过酒店自动补查")
+                elif isinstance(exc, AmapAccessBlocked):
+                    notes.append(f"{exc.reason}，{category}候选可能不完整")
                 else:
                     notes.append(f"{category}查询暂不可用")
         return result
@@ -548,7 +550,7 @@ class LangGraphTripPlanner:
                 try:
                     searched[center] = self.nearby_hotels(stop, day.accommodation)
                 except AmapAccessBlocked as exc:
-                    warnings.append("高德鉴权或配额限制，已停止后续自动住宿补查")
+                    warnings.append(f"{exc.reason}，已停止后续自动住宿补查")
                     searched[center] = self._hotels_from_candidates(exc.partial_pois, stop, enrich=False) if exc.partial_pois else None
                     access_blocked = True
                 except Exception as exc:
