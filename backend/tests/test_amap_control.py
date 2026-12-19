@@ -49,3 +49,27 @@ class ControlTests(unittest.TestCase):
             self.assertEqual(send.call_count, 3)
             self.assertEqual(run.batch.stop, "daily")
             self.assertEqual(run.events[0]["code"], "10020")
+
+    def test_coalesce_isolate_and_retry(self):
+        async def check():
+            run = QueryRun()
+            valid = {"id": "p", "name": "park", "location": "113,23"}
+            fetch = AsyncMock(side_effect=[RuntimeError(), {}, valid, valid])
+            with self.assertRaises(RuntimeError):
+                await run.detail("p", fetch)
+            self.assertEqual(await run.detail("p", fetch), {})
+            self.assertEqual(await run.detail("p", fetch), valid)
+            await run.detail("p", fetch)
+            await QueryRun().detail("p", fetch)
+            self.assertEqual(fetch.await_count, 4)
+
+            async def slow():
+                await asyncio.sleep(.02)
+                return valid
+
+            call = AsyncMock(side_effect=slow)
+            run = QueryRun()
+            await asyncio.gather(*(run.detail("p", call) for _ in range(4)))
+            self.assertEqual(call.await_count, 1)
+            self.assertEqual(len(run.events), 3)
+        asyncio.run(check())

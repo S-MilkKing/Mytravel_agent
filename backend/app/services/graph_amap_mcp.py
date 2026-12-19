@@ -121,7 +121,10 @@ class GraphAmapMCP:
                         if not poi.get("id"):
                             continue
                         try:
-                            detail = await self._call(client, "maps_search_detail", {"id": poi["id"]})
+                            async def fetch(identifier=poi["id"]):
+                                return await self._call(client, "maps_search_detail", {"id": identifier})
+                            run = current.get()
+                            detail = await run.detail(poi["id"], fetch) if run else await fetch()
                         except AmapAccessBlocked:
                             raise
                         except (ValueError, RuntimeError):

@@ -1,5 +1,6 @@
 """一次规划内共享的本地诊断。仅实验脚本持久化，不进入 Langfuse。"""
 import asyncio
+from concurrent.futures import Future
 from contextlib import asynccontextmanager, contextmanager
 from time import sleep
 
@@ -77,7 +78,36 @@ class QueryRun:
         self.governed = governed
         self.lock = Lock()
         self.events = []
+        self.details = {}
         self.started = monotonic()
+
+    async def detail(self, identifier, fetch):
+        if not self.governed:
+            return await fetch()
+        with self.lock:
+            pending = self.details.get(identifier)
+            if pending is None:
+                pending = self.details[identifier] = Future()
+                owner = True
+            else:
+                owner = False
+        if not owner:
+            self.log("cache_hit", merged=not pending.done())
+            # 多个 asyncio.Runner 不能共享 asyncio.Future。取消等待者不影响发起者。
+            return await asyncio.shield(asyncio.wrap_future(pending))
+        try:
+            result = await fetch()
+        except BaseException as exc:
+            with self.lock:
+                self.details.pop(identifier, None)
+            pending.set_exception(exc if isinstance(exc, Exception) else RuntimeError("详情请求已取消"))
+            raise
+        from .poi_candidates import valid_pois
+        if result.get("id") != identifier or not valid_pois([result]):
+            with self.lock:
+                self.details.pop(identifier, None)
+        pending.set_result(result)
+        return result
 
     def charge(self):
         with self.lock:
