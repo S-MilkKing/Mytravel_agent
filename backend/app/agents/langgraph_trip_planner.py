@@ -240,7 +240,10 @@ class LangGraphTripPlanner:
         result = {"stay_notes": [], "hotel_lookup_blocked": False}
         for category, field in [("酒店", "hotel_pois"), ("餐厅", "restaurant_pois"), ("早餐", "breakfast_pois")]:
             try:
-                with section(field):
+                nights = req.travel_days - 1 + int(req.include_final_night)
+                needed = {"酒店": max(4, nights), "餐厅": max(4, 2 * req.travel_days),
+                          "早餐": max(2, req.travel_days)}[category]
+                with section(field, needed):
                     rows = search.invoke({
                         "city": req.city, "keywords": terms[category],
                         "limit": {"酒店": 10, "餐厅": 8, "早餐": 5}[category],

@@ -4,7 +4,8 @@ import logging
 import re
 from time import monotonic
 
-from .amap_control import BudgetExceeded, QueryRun, RATE, current
+from .amap_control import BudgetExceeded, QueryRun, RATE, current, target
+from .poi_candidates import valid_pois
 from contextlib import AsyncExitStack, asynccontextmanager
 
 log = logging.getLogger(__name__)
@@ -117,13 +118,14 @@ class GraphAmapMCP:
                 # 在 stdio 上下文内处理业务错误，避免退出时被包装成 ExceptionGroup。
                 try:
                     result = await self._call(client, tool, arguments)
+                    run = current.get()
+                    needed = target.get() if run and run.governed and tool == "maps_text_search" else None
                     for poi in result.get("pois", [])[:limit]:
                         if not poi.get("id"):
                             continue
                         try:
                             async def fetch(identifier=poi["id"]):
                                 return await self._call(client, "maps_search_detail", {"id": identifier})
-                            run = current.get()
                             detail = await run.detail(poi["id"], fetch) if run else await fetch()
                         except AmapAccessBlocked:
                             raise
@@ -131,6 +133,9 @@ class GraphAmapMCP:
                             continue
                         if detail.get("id") == poi["id"] and detail.get("location"):
                             rows.append(detail)
+                            # 在同一搜索会话中补足有效地点，不重复发起关键词查询。
+                            if needed and len(valid_pois(rows)) >= needed:
+                                break
                 except AmapAccessBlocked as exc:
                     blocked = exc
             if blocked:

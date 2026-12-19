@@ -10,6 +10,7 @@ from threading import Lock
 from time import monotonic
 
 current = ContextVar("amap_run", default=None)
+target = ContextVar("detail_target", default=None)
 category = ContextVar("amap_category", default="other")
 
 
@@ -177,8 +178,8 @@ def bind(var, value):
 
 
 @contextmanager
-def section(name):
-    with bind(category, name):
+def section(name, needed=None):
+    with bind(category, name), bind(target, needed):
         started = monotonic()
         try:
             yield

@@ -73,3 +73,25 @@ class ControlTests(unittest.TestCase):
             self.assertEqual(call.await_count, 1)
             self.assertEqual(len(run.events), 3)
         asyncio.run(check())
+
+    def test_fill_to_valid_unique_target(self):
+        from benchmarks.offline import OfflineMap
+        from app.services.amap_control import section
+        adapter = GraphAmapMCP("offline")
+        offline = OfflineMap()
+        adapter._client = offline.session
+        original = adapter._request
+
+        async def lookup(client, name, args):
+            if name == "maps_text_search":
+                return {"pois": [{"id": i} for i in ["a", "a", "bad", "b", "c"]]}
+            if args["id"] == "bad":
+                return {"id": "bad", "location": "999,999"}
+            return await original(client, name, args)
+
+        with bind(current, QueryRun(gate=None)), section("breakfast_pois", 2), patch.object(
+                GraphAmapMCP, "_request", side_effect=lookup) as calls:
+            from app.services.poi_candidates import valid_pois
+            rows = valid_pois(adapter.search_pois("test", "test", 5))
+            self.assertEqual([x["id"] for x in rows], ["a", "b"])
+            self.assertEqual(calls.await_count, 4)
