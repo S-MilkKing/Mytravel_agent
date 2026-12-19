@@ -1,0 +1,51 @@
+import asyncio
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import AsyncMock, patch
+from time import monotonic
+
+from app.services.amap_control import Budget, BudgetExceeded, Gate, QueryRun, bind, current
+from app.services.graph_amap_mcp import AmapAccessBlocked, GraphAmapMCP
+
+
+class ControlTests(unittest.TestCase):
+    def test_thread_and_loop_sharing(self):
+        gate = Gate(100)
+        starts = []
+
+        async def work():
+            async with QueryRun(gate=gate).permit("maps_search_detail"):
+                starts.append(monotonic())
+                self.assertEqual(gate.active, 1)
+                await asyncio.sleep(.015)
+
+        with ThreadPoolExecutor(3) as pool:
+            list(pool.map(lambda _: asyncio.run(work()), range(3)))
+        self.assertTrue(all(b-a >= .014 for a, b in zip(starts, starts[1:])))
+        self.assertEqual(gate.active, 0)
+
+    def test_cancel_and_budget(self):
+        async def check():
+            run = QueryRun(gate=Gate(100), batch=Budget(1))
+            with self.assertRaises(asyncio.CancelledError):
+                async with run.permit("maps_search_detail"):
+                    raise asyncio.CancelledError
+            with self.assertRaises(BudgetExceeded):
+                async with run.permit("maps_search_detail"):
+                    self.fail()
+            self.assertEqual(run.gate.active, 0)
+            self.assertEqual(run.batch.used, 1)
+        asyncio.run(check())
+
+    def test_retry_and_stop(self):
+        run = QueryRun(gate=None, batch=Budget(8))
+        with bind(current, run), patch.object(GraphAmapMCP, "_request", side_effect=[
+            AmapAccessBlocked("10020"), {"pois": []}, AmapAccessBlocked("10003")
+        ]) as send, patch("asyncio.sleep", new_callable=AsyncMock):
+            asyncio.run(GraphAmapMCP._call(None, "maps_text_search", {}))
+            for _ in range(2):
+                with self.assertRaises(AmapAccessBlocked):
+                    asyncio.run(GraphAmapMCP._call(None, "maps_text_search", {}))
+            self.assertEqual(send.call_count, 3)
+            self.assertEqual(run.batch.stop, "daily")
+            self.assertEqual(run.events[0]["code"], "10020")

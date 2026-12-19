@@ -4,7 +4,7 @@ import logging
 import re
 from time import monotonic
 
-from .amap_control import current
+from .amap_control import BudgetExceeded, QueryRun, RATE, current
 from contextlib import AsyncExitStack, asynccontextmanager
 
 log = logging.getLogger(__name__)
@@ -49,6 +49,22 @@ class GraphAmapMCP:
 
     @staticmethod
     async def _call(client, name, args):
+        run = current.get() or QueryRun()
+        for attempt in range(3):
+            try:
+                async with run.permit(name) as wait:
+                    return await GraphAmapMCP._attempt(client, name, args, run, wait)
+            except BudgetExceeded as exc:
+                run.log("denied", code=str(exc))
+                raise AmapAccessBlocked(str(exc)) from exc
+            except AmapAccessBlocked as exc:
+                run.block(str(exc))
+                if str(exc) not in RATE or attempt == 2 or not run.governed:
+                    raise
+                await asyncio.sleep(0.5 * 2**attempt)
+
+    @staticmethod
+    async def _attempt(client, name, args, run, wait):
         with observe("mcp." + name, "tool"):
             start = monotonic()
             status = "unknown"
@@ -60,8 +76,7 @@ class GraphAmapMCP:
                 record(status="blocked")
                 raise
             finally:
-                if run := current.get():
-                    run.log(name, code=status, upstream_ms=round((monotonic()-start)*1000, 2))
+                run.log(name, code=status, wait_ms=wait, upstream_ms=round((monotonic()-start)*1000, 2))
             if name in {"maps_text_search", "maps_around_search"}:
                 count = len(data["pois"]) if isinstance(data.get("pois"), list) else 0
             elif name == "maps_weather":

@@ -4,6 +4,10 @@ import logging
 from typing import Any, Callable
 
 import httpx
+from contextlib import nullcontext
+
+from .amap_control import current
+from .graph_amap_mcp import _BLOCKED_CODES
 
 log = logging.getLogger(__name__)
 
@@ -18,11 +22,17 @@ class AmapClient:
         self.http_get = http_get
 
     def _get(self, url: str, **params: Any) -> dict:
-        response = self.http_get(url, params={"key": self.key, **params}, timeout=10)
+        run = current.get()
+        with run.web(url.endswith("/detail")) if run else nullcontext():
+            response = self.http_get(url, params={"key": self.key, **params}, timeout=10)
         response.raise_for_status()
         data = response.json()
         if str(data.get("status")) != "1":
-            raise RuntimeError(f"高德接口失败：{data.get('info', '未知错误')}")
+            code = str(data.get("infocode", ""))
+            if run and code in _BLOCKED_CODES:
+                run.log("web_error", code=code)
+                run.block(code)
+            raise RuntimeError("高德接口失败")
         return data
 
     def search_pois(self, city: str, keywords: str, limit: int = 20) -> list[dict]:

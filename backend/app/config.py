@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from . import __version__
@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     amap_api_key: str = ""
+    amap_request_budget: int = Field(default=100, ge=1)
+    amap_qps: float = Field(default=3, gt=0, le=100)
+    amap_detail_concurrency: int = Field(default=1, ge=1, le=8)
     llm_api_key: str = ""
     llm_base_url: str = ""
     llm_model_id: str = "deepseek v4"

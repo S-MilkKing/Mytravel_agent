@@ -25,7 +25,7 @@ from app.api.routes import verified_trip
 from app.config import get_settings
 from app.models.schemas import TripRequest
 from app.services import trip_observability as obs
-from app.services.amap_control import QueryRun
+from app.services.amap_control import Budget, QueryRun
 from fastapi.encoders import jsonable_encoder
 from .offline import OfflineMap, OfflineModel
 from .scoring import evaluate, inspect_plan, write_json
@@ -174,7 +174,7 @@ def execute(api, planner, tracer, tags, req):
     client, memory = tracer
     memory.clear()
     planner.decision_input = None
-    run = QueryRun()
+    run = QueryRun(batch=planner.batch, **({} if tags["mode"] == "live" else {"gate": None}))
     planner.variant = tags["variant"]
     planner.candidates = []
     planner.stay_counts = {}
@@ -205,6 +205,7 @@ def execute(api, planner, tracer, tags, req):
     else:
         row.update(inspect_plan(events[-1]["plan"], req, planner.candidates))
     row["diagnostics"] = run.events
+    row["amap_calls"] = run.budget.used
     row.update(planner.stay_counts, attraction_count=len(planner.candidates),
                selected_count=len(row["selected"]),
                text_calls=row["tools"].get("maps_text_search", 0),
@@ -240,6 +241,7 @@ def run(args):
             planner = BenchPlanner(llm=OfflineModel())
         planner.amap = OfflineMap()
         planner.query_tools._client = planner.amap.session
+    planner.batch = Budget(args.budget)
     planner.parallel = planner.graph
     planner.serial = planner._build_graph(serial=True)
     write_json(folder/"manifest.json", dict(mode=mode, release=release, cases=cases,
@@ -262,6 +264,9 @@ def run(args):
                 planner.amap.dates = [str(date.fromisoformat(req.start_date)+timedelta(days=i))
                                       for i in range(req.travel_days)]
             for position, variant in enumerate(order, 1):
+                if planner.batch.stop or planner.batch.used >= planner.batch.limit:
+                    print("stopped", planner.batch.stop or "budget", planner.batch.used)
+                    return 1
                 tags = dict(experiment=args.experiment if repeat else "performance_warmup", case_id=case["id"], variant=variant,
                             round=repeat, travel_days=req.travel_days, run_id=run_id, mode=mode)
                 try:
@@ -306,6 +311,7 @@ def main():
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--date", type=date.fromisoformat)
     parser.add_argument("--live", action="store_true", help="使用真实模型、高德及 Langfuse Cloud")
+    parser.add_argument("--budget", type=int, default=10000)
     parser.add_argument("--folder", type=Path)
     args = parser.parse_args()
     if args.experiment == "score":
