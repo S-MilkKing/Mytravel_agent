@@ -2,6 +2,8 @@
 
 MyAgent 是一个 AI 旅行规划应用。输入目的地、日期和偏好后，可以查看每日景点、三餐候选、住宿、天气、步行路段和预算。行程支持单日调整、本地恢复和多格式导出。首页的「离线示例」可直接体验北京三日行程，无需启动后端。
 
+本分支包含尚未发布的住宿与餐饮子 Agent、共享高德调用控制和可选 Langfuse 观测。参见[实验说明](docs/benchmarks.md)、[问题记录](docs/benchmark-retrospective.md)和[观测配置](docs/langfuse-observability.md)。
+
 ## 版本沿革
 
 | 版本 | 更新 |
@@ -88,13 +90,16 @@ flowchart TD
   UI["Vue 规划表单"] --> API["FastAPI · POST /api/trip/verified"]
   API --> G["LangGraph · 并行调度"]
   G --> V["游览 Agent"]
-  G --> S["食宿 Agent"]
+  G --> S["住宿 Agent"]
+  G --> D["餐饮 Agent"]
   G --> W["天气 Agent"]
   V --- MV["独立 MCP 查询 · 景点"]
-  S --- MS["独立 MCP 查询 · 食宿"]
+  S --- MS["酒店检索"]
+  D --- MD["正餐和早餐检索"]
   W --- MW["独立 MCP 查询 · 天气"]
   V --> P["规划 Agent · 选择候选并编排"]
   S --> P
+  D --> P
   W --> P
   P --> H{"住宿夜缺少合格酒店？"}
   H -- 是 --> M["高德 MCP · 首站周边补查"]
@@ -105,7 +110,7 @@ flowchart TD
   N --> B["Vue 结果页 · 地图、修改、导出"]
 ```
 
-1. **并行查询，统一汇合。** 三个子 Agent 并行执行，各查询自行管理 MCP stdio 连接。规划 Agent 汇合三路结果后，根据天气、位置与用户偏好选择候选编号。
+1. **并行查询，统一汇合。** 四个检索子 Agent 并行执行，各查询自行管理 MCP stdio 连接，完整规划共用进程内访问控制。规划 Agent 汇合四路结果后，根据天气、位置与用户偏好选择候选编号。
 2. **保留地点来源。** 后端检查候选编号，再根据工具结果填入景点、住宿和餐饮详情。模型负责安排景点顺序和撰写建议，地点资料由程序组装。
 3. **有缺口时补查一次。** 住宿夜缺少 5 公里内的合格酒店时，按当天首站坐标查询周边酒店。同一首站在该次规划中最多补查一次，最后一天需要在表单里勾选住宿才参与自动补查。
 
@@ -118,7 +123,8 @@ flowchart TD
 | 工作流节点 | 使用的工具 |
 |---|---|
 | 游览 `visits` | `search_pois`，查城市景点 |
-| 食宿 `stay` | `search_pois`，查酒店、餐厅和早餐 |
+| 住宿 `hotel` | `search_pois`，查酒店 |
+| 餐饮 `dining` | `search_pois`，查餐厅和早餐 |
 | 天气 `weather` | `forecast`，查城市预报 |
 | 住宿补查 `hotel_backfill` | `search_nearby`，查当天首站附近住宿 |
 
