@@ -61,14 +61,10 @@ class BenchPlanner(LangGraphTripPlanner):
         # 仅冻结实验数据集的决策输入；不记录消息、客户端、密钥或模型响应。
         keys = ("request", "attraction_pois", "attraction_preferences", "hotel_pois",
                 "restaurant_pois", "breakfast_pois", "weather_info", "warnings")
+        self.stay_counts = {k + "_count": len(state[k + "_pois"])
+                            for k in ("hotel", "restaurant", "breakfast")}
         self.decision_input = jsonable_encoder({k: state[k] for k in keys if k in state})
         return super()._select(state)
-
-    def _stay(self, state):
-        result = super()._stay(state)
-        self.stay_counts = {k + "_count": len(result.get(k + "_pois", []))
-                            for k in ("hotel", "restaurant", "breakfast")}
-        return result
 
     def _keyword_response(self, purpose, system_prompt, request, defaults):
         intent = super()._keyword_response(purpose, system_prompt, request, defaults)

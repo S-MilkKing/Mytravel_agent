@@ -33,7 +33,7 @@ REQUEST = {
     "free_text_input": PRIVATE,
 }
 TOOL_COUNTS = {
-    "myagent.mcp.maps_text_search": 5, "myagent.mcp.maps_search_detail": 8,
+    "myagent.mcp.maps_text_search": 5, "myagent.mcp.maps_search_detail": 5,
     "myagent.mcp.maps_around_search": 1, "myagent.mcp.maps_weather": 1,
 }
 
@@ -46,7 +46,7 @@ class SyntheticMCP:
         await asyncio.sleep(0.005)
         if name == "maps_weather":
             if self.weather_failure == "blocked":
-                value = {"error": PRIVATE + ": 10003"}
+                value = {"error": PRIVATE + ": 10020"}
             elif self.weather_failure == "empty":
                 value = {"forecasts": []}
             else:
@@ -68,6 +68,8 @@ class SyntheticMCP:
 def model_response(request):
     messages = json.loads(request.content)["messages"]
     content = {
+        prompts.HOTEL_AGENT_PROMPT: '{"酒店":"酒店"}',
+        prompts.DINING_AGENT_PROMPT: '{"餐厅":"餐厅","早餐":"早餐店"}',
         prompts.ATTRACTION_AGENT_PROMPT: '{"景点":"景点","偏好词":["社区市集"]}',
         prompts.STAY_AGENT_PROMPT: '{"酒店":"酒店","餐厅":"餐厅","早餐":"早餐店"}',
         prompts.PLANNER_AGENT_PROMPT: '{"days":[[0,1]]}',
@@ -153,13 +155,17 @@ class TripObservabilityTest(unittest.TestCase):
         self.assertEqual(root.name, "myagent.trip.verified")
         self.assertEqual(json.loads(root.attributes["langfuse.observation.metadata.status"]), "ok")
         self.assertEqual(len(group_spans(spans)), 1)
-        self.assertEqual(len(spans), 42)
+        self.assertEqual(len(spans), 41)
+        for role in ("hotel", "dining"):
+            self.assertEqual(names["myagent.graph." + role], 1)
+            self.assertEqual(names["myagent.llm." + role + "_keywords"], 1)
+        self.assertNotIn("myagent.graph.stay", names)
         self.assertEqual(names["myagent.graph.hotel_backfill"], 1)
         self.assertEqual(names["myagent.web.walk_day"], 1)
         self.assertEqual(names["myagent.mcp.session.open"], 7)
         for name, count in TOOL_COUNTS.items():
             self.assertEqual(names[name], count, name)
-        self.assertEqual(sum(names[name] for name in names if name.startswith("myagent.llm.")), 5)
+        self.assertEqual(sum(names[name] for name in names if name.startswith("myagent.llm.")), 6)
         by_id = {span.context.span_id: span for span in spans}
         for span in spans:
             attrs = span.attributes
@@ -191,7 +197,9 @@ class TripObservabilityTest(unittest.TestCase):
             root, = [span for span in spans if span.parent is None]
             attrs = root.attributes
             self.assertEqual(json.loads(attrs["langfuse.observation.metadata.status"]), "degraded")
-            weather, = [span for span in spans if span.name == "myagent.mcp.maps_weather"]
+            weather = [span for span in spans if span.name == "myagent.mcp.maps_weather"]
+            self.assertEqual(len(weather), 3)
+            weather = weather[-1]
             self.assertEqual(json.loads(weather.attributes["langfuse.observation.metadata.status"]), "blocked")
             self.assertFalse(any(span.name == "myagent.llm.weather_summary" for span in spans))
             text_search_counts.append(sum(span.name == "myagent.mcp.maps_text_search" for span in spans))
@@ -245,7 +253,7 @@ def cloud_smoke():
             print(json.dumps({"looking_up_trace_id": trace_id, "soft_preference": soft}), flush=True)
             observations = []
             deadline = monotonic() + 30
-            expected = 42 if soft else 38
+            expected = 41 if soft else 38
             while monotonic() < deadline:
                 observations = [
                     item for page in client.iter_observation_pages(
@@ -257,11 +265,10 @@ def cloud_smoke():
                 sleep(2)
             counts = Counter(item.name for item in observations)
             assert counts["myagent.trip.verified"] == 1, counts
-            assert sum(count for name, count in counts.items() if name.startswith("myagent.llm.")) == 5, counts
+            assert sum(count for name, count in counts.items() if name.startswith("myagent.llm.")) == 6, counts
             expected_tools = dict(TOOL_COUNTS)
             if not soft:
                 expected_tools["myagent.mcp.maps_text_search"] -= 1
-                expected_tools["myagent.mcp.maps_search_detail"] -= 1
             for tool, count in expected_tools.items():
                 assert counts[tool] == count, counts
             generations = [item for item in observations if item.name.startswith("myagent.llm.")]
@@ -272,7 +279,7 @@ def cloud_smoke():
             for item in observations:
                 assert item.input in (None, "null") and item.output in (None, "null"), item.name
                 assert PRIVATE not in str(item.metadata), item.name
-                if item.name in {"myagent.graph.visits", "myagent.graph.stay",
+                if item.name in {"myagent.graph.visits", "myagent.graph.hotel", "myagent.graph.dining",
                                  "myagent.graph.weather", "myagent.graph.planner"}:
                     assert item.type.upper() == "AGENT" and item.parent_observation_id == root.id
                 if item.name in expected_tools:
@@ -294,7 +301,7 @@ def cloud_smoke():
             print(json.dumps({"trace_id": trace_id,
                               "trace_url": f"{base_url}/project/{root.project_id}/traces/{trace_id}",
                               "soft_preference": soft,
-                              "model_calls": len(generations), "total_tokens": 100,
+                              "model_calls": len(generations), "total_tokens": 120,
                               "mcp_calls": expected_tools, "mcp_tool_duration_ms": mcp_ms},
                              ensure_ascii=False))
     finally:

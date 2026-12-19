@@ -38,6 +38,8 @@ from .langgraph_prompts import (
     PLANNER_AGENT_PROMPT,
     PLANNER_INPUT_TEMPLATE,
     STAY_AGENT_PROMPT,
+    HOTEL_AGENT_PROMPT,
+    DINING_AGENT_PROMPT,
     TRIP_ADVICE_INPUT_TEMPLATE,
     TRIP_ADVICE_PROMPT,
     WEATHER_AGENT_PROMPT,
@@ -56,6 +58,8 @@ class TripState(TypedDict, total=False):
     breakfast_pois: list[dict]
     visit_notes: list[str]
     stay_notes: list[str]
+    hotel_notes: list[str]
+    dining_notes: list[str]
     hotel_lookup_blocked: bool
     weather_notes: list[str]
     lodging_choices: list[int]
@@ -92,9 +96,10 @@ class LangGraphTripPlanner:
         self.llm = llm
         self.graph = self._build_graph()
 
-    def _build_graph(self, *, serial=False):
+    def _build_graph(self, *, serial=False, split=True):
         builder = StateGraph(TripState)
-        branches = {"visits": self._visits, "stay": self._stay, "weather": self._weather_agent}
+        food_and_stay = {"hotel": self._hotel, "dining": self._dining} if split else {"stay": self._stay}
+        branches = {"visits": self._visits, **food_and_stay, "weather": self._weather_agent}
         previous = START
         for role, agent in branches.items():
             builder.add_node(role, observed_node(role, agent, "agent"))
@@ -236,9 +241,27 @@ class LangGraphTripPlanner:
         terms = self._keywords(
             "stay_keywords", STAY_AGENT_PROMPT, req, {"酒店": req.accommodation, "餐厅": "餐厅", "早餐": "早餐店"},
         )
-        search = self.toolkit.tools_for("stay")["search_pois"]
-        result = {"stay_notes": [], "hotel_lookup_blocked": False}
-        for category, field in [("酒店", "hotel_pois"), ("餐厅", "restaurant_pois"), ("早餐", "breakfast_pois")]:
+        return self._retrieve(state, "stay", terms)
+
+    def _hotel(self, state):
+        req = state["request"]
+        terms = self._keywords("hotel_keywords", HOTEL_AGENT_PROMPT, req, {"酒店": req.accommodation})
+        return self._retrieve(state, "hotel", terms)
+
+    def _dining(self, state):
+        terms = self._keywords("dining_keywords", DINING_AGENT_PROMPT, state["request"],
+                               {"餐厅": "餐厅", "早餐": "早餐店"})
+        return self._retrieve(state, "dining", terms)
+
+    def _retrieve(self, state, role, terms):
+        req = state["request"]
+        search = self.toolkit.tools_for(role)["search_pois"]
+        notes = []
+        result = {role + "_notes": notes}
+        if "酒店" in terms:
+            result["hotel_lookup_blocked"] = False
+        for category in terms:
+            field = {"酒店": "hotel_pois", "餐厅": "restaurant_pois", "早餐": "breakfast_pois"}[category]
             try:
                 nights = req.travel_days - 1 + int(req.include_final_night)
                 needed = {"酒店": max(4, nights), "餐厅": max(4, 2 * req.travel_days),
@@ -252,7 +275,7 @@ class LangGraphTripPlanner:
                 if not result[field]:
                     if category in ("餐厅", "早餐"):
                         mark_degraded(meal_candidates_incomplete=True)
-                    result["stay_notes"].append(f"未找到匹配{category}")
+                    notes.append(f"未找到匹配{category}")
             except Exception as exc:
                 log.warning("%s MCP 查询失败（%s）", category, type(exc).__name__)
                 mark_degraded(stay_query_incomplete=True)
@@ -261,9 +284,9 @@ class LangGraphTripPlanner:
                     result[field] = valid_pois(exc.partial_pois)
                 if category == "酒店" and isinstance(exc, AmapAccessBlocked):
                     result["hotel_lookup_blocked"] = True
-                    result["stay_notes"].append("酒店查询受高德鉴权或配额限制，已跳过自动补查")
+                    notes.append("酒店查询受高德鉴权或配额限制，已跳过自动补查")
                 else:
-                    result["stay_notes"].append(f"{category}查询暂不可用")
+                    notes.append(f"{category}查询暂不可用")
         return result
 
     def _weather_agent(self, state):
@@ -290,7 +313,9 @@ class LangGraphTripPlanner:
 
     def _planner(self, state):
         combined = dict(state)
-        combined["warnings"] = state["visit_notes"] + state["stay_notes"] + state["weather_notes"]
+        combined["warnings"] = [note for key in ("visit_notes", "stay_notes", "hotel_notes",
+                                                       "dining_notes", "weather_notes")
+                                for note in state.get(key, [])]
         for step in (self._select, self._schedule, self._suggest):
             combined.update(step(combined))
         return {key: combined[key] for key in ("days", "suggestions", "warnings")}

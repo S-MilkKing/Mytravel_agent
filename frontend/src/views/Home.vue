@@ -267,7 +267,7 @@ const handleSubmit = async () => {
   }
 
   loading.value = true
-  loadingStatus.value = '正在查询同城景点、酒店和餐饮…'
+  loadingStatus.value = '正在查询景点、住宿、餐饮和天气…'
   try {
     const requestData: TripFormData = {
       city: formData.city,
@@ -289,7 +289,12 @@ const handleSubmit = async () => {
       }
       requestData.budget_limits = { ceiling, attractions, hotels, meals, transportation }
     }
-    const plan = await streamPlan(requestData, stage => { loadingStatus.value = stage })
+    const completed = new Set<string>()
+    const plan = await streamPlan(requestData, stage => {
+      const match = /^(游览|住宿|餐饮|天气)子 Agent 已返回$/.exec(stage)
+      if (match) completed.add(match[1])
+      loadingStatus.value = match ? `已返回（${completed.size}/4） · ${[...completed].join('、')}` : stage
+    })
     savePlan(plan)
     await router.push('/result')
   } catch (error: any) {

@@ -13,7 +13,7 @@ class OfflineModel:
         prompt = messages[0].content
         if prompt == prompts.ATTRACTION_AGENT_PROMPT:
             content = {"景点": "常规", "偏好词": ["扩展甲", "扩展乙"]}
-        elif prompt == prompts.STAY_AGENT_PROMPT:
+        elif prompt in (prompts.HOTEL_AGENT_PROMPT, prompts.DINING_AGENT_PROMPT, prompts.STAY_AGENT_PROMPT):
             content = {"酒店": "酒店", "餐厅": "餐厅", "早餐": "早餐"}
         elif prompt == prompts.PLANNER_AGENT_PROMPT:
             content = {"days": [[2*i, 2*i+1] for i in range(self.days)]}

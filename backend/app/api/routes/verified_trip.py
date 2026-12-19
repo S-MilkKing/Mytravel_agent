@@ -23,6 +23,7 @@ from ...services.poi_candidates import (
 logging.getLogger("httpx").setLevel(logging.WARNING)
 router = APIRouter()
 STAGES = {"visits": "游览子 Agent 已返回", "stay": "食宿子 Agent 已返回",
+          "hotel": "住宿子 Agent 已返回", "dining": "餐饮子 Agent 已返回",
           "weather": "天气子 Agent 已返回", "planner": "规划子 Agent 已汇总", "hotel_backfill": "已检查需住宿日期的附近酒店", "assemble": "已整理行程"}
 
 
