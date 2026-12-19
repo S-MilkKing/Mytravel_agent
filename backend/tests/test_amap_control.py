@@ -95,3 +95,31 @@ class ControlTests(unittest.TestCase):
             rows = valid_pois(adapter.search_pois("test", "test", 5))
             self.assertEqual([x["id"] for x in rows], ["a", "b"])
             self.assertEqual(calls.await_count, 4)
+
+    def test_web_and_mcp_share_budget(self):
+        from app.services.amap_web import AmapClient
+        from unittest.mock import Mock
+
+        response = Mock()
+        response.json.return_value = {"status": "1"}
+        client = AmapClient("fake", http_get=Mock(return_value=response))
+        run = QueryRun(gate=None, limit=1)
+        with bind(current, run):
+            client._get("https://offline.invalid/detail")
+            with self.assertRaises(AmapAccessBlocked):
+                asyncio.run(GraphAmapMCP._call(None, "maps_weather", {}))
+        self.assertEqual(run.events[0]["tool"], "web_detail")
+        self.assertEqual(run.budget.used, 1)
+
+    def test_rate_spacing_and_unknown_codes(self):
+        gate = Gate(2)
+        with patch("app.services.amap_control.monotonic", side_effect=[1, 1.25, 1.5]):
+            self.assertEqual(gate.delay(False), 0)
+            self.assertEqual(gate.delay(False), .25)
+            self.assertEqual(gate.delay(False), 0)
+        run = QueryRun(gate=None)
+        with bind(current, run), patch.object(GraphAmapMCP, "_request", side_effect=RuntimeError("private")):
+            with self.assertRaises(RuntimeError):
+                asyncio.run(GraphAmapMCP._call(None, "maps_weather", {}))
+        self.assertEqual(run.events[0]["code"], "unknown")
+        self.assertNotIn("private", str(run.events))

@@ -18,6 +18,16 @@ class BenchmarkTests(unittest.TestCase):
             self.assertEqual(a, b[::-1])
             self.assertEqual(a, c)
 
+    def test_matched_triples_exclude_missing_and_incomplete(self):
+        from benchmarks.governance_report import ARMS, compare
+        rows = [dict(case_id=i, variant=k, round=1, complete=i != 2, elapsed_ms=1200,
+                     status="degraded" if i == 1 else "ok")
+                for i in range(4) for k in ARMS][:-1]
+        report = compare(rows)
+        self.assertEqual(report["all_attempts"]["n"], 11)
+        self.assertEqual(report["matched"]["managed"]["n"], 2)
+        self.assertEqual(report["non_degraded"]["split"]["n"], 1)
+
     def test_governance_orders(self):
         orders = [tuple(order) for _, _, order in schedule("governance", range(6), 1)]
         self.assertEqual(len(set(orders)), 6)
